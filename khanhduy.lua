@@ -1,4 +1,4 @@
--- KHÁNH DUY HUB | FILE A | Core (HOVER MODE)
+-- KHÁNH DUY HUB | FILE A | Core (SMOOTH HOVER)
 if not game:IsLoaded() then game.Loaded:Wait() end
 repeat task.wait() until game.Players.LocalPlayer and game.CoreGui
 if not (game.PlaceId==2753915549 or game.PlaceId==4442272183 or game.PlaceId==7449423635) then
@@ -208,6 +208,31 @@ local function Slider(p,txt,mn,mx,def,cb)
     end)
 end
 
+-- ============================================================
+-- LEVEL READER
+-- ============================================================
+local function getPlayerLevel()
+    pcall(function()
+        local data = LP:FindFirstChild("Data")
+        if data then
+            local lvl = data:FindFirstChild("Level")
+            if lvl then return lvl.Value end
+        end
+    end)
+    pcall(function()
+        local stats = LP:FindFirstChild("leaderstats")
+        if stats then
+            local lvl = stats:FindFirstChild("Level")
+            if lvl then return lvl.Value end
+        end
+    end)
+    pcall(function()
+        local lvl = LP:GetAttribute("Level")
+        if lvl then return lvl end
+    end)
+    return 1
+end
+
 local S={
     AutoFarm=false, AFState="IDLE", AFTargets={},
     AFLastAtk=0, AFLastPos=nil, AFStuck=0, AFStuckChk=0,
@@ -217,8 +242,15 @@ local S={
     AntiAFK=true, LagFix=false,
     StuckThresh=3, StuckDist=5,
     MaxTargetDist=500, GroupSize=3,
-    HoverHeight=20, DipDepth=8, FlySpeed=55, DipDuration=0.18,
+    HoverHeight=22, DipDepth=8, FlySpeed=45, DipDuration=0.15,
+    PlayerLevel=1,
 }
+
+task.spawn(function()
+    while task.wait(2) do
+        S.PlayerLevel=getPlayerLevel()
+    end
+end)
 
 local function char() return LP.Character or LP.CharacterAdded:Wait() end
 local function hrp() local c=char(); return c and c:FindFirstChild("HumanoidRootPart") end
@@ -274,47 +306,53 @@ local function selectQuestTargets(enemyName,n)
 end
 
 -- ============================================================
--- HOVER MODE — bay trên đầu, dip xuống đánh
+-- SMOOTH HOVER — dùng AlignPosition + AlignOrientation
 -- ============================================================
-local Hover={bv=nil,bg=nil,lastDip=0,mode="HOVER"}
+local Hover={ap=nil,ao=nil,att0=nil,att1=nil,lastDip=0,mode="HOVER"}
 
-local function ensureHoverBody()
+local function ensureHover()
     local h=hrp()
     if not h then return false end
-    if not Hover.bv then
-        Hover.bv=Instance.new("BodyVelocity",h)
-        Hover.bv.MaxForce=Vector3.new(1e5,1e5,1e5)
-        Hover.bv.Velocity=Vector3.zero
-        Hover.bv.P=8000
+    if not Hover.att0 then
+        Hover.att0=Instance.new("Attachment",h)
+        Hover.att0.Name="KD_HoverAtt0"
     end
-    if not Hover.bg then
-        Hover.bg=Instance.new("BodyGyro",h)
-        Hover.bg.MaxTorque=Vector3.new(1e5,1e5,1e5)
-        Hover.bg.P=3000
-        Hover.bg.D=500
-        Hover.bg.CFrame=h.CFrame
+    if not Hover.att1 then
+        Hover.att1=Instance.new("Attachment",h)
+        Hover.att1.Name="KD_HoverAtt1"
+    end
+    if not Hover.ap then
+        Hover.ap=Instance.new("AlignPosition",h)
+        Hover.ap.Attachment0=Hover.att0
+        Hover.ap.Mode=Enum.PositionAlignmentMode.OneAttachment
+        Hover.ap.MaxForce=1e5
+        Hover.ap.MaxVelocity=math.huge
+        Hover.ap.Responsiveness=200
+        Hover.ap.Position=h.Position
+    end
+    if not Hover.ao then
+        Hover.ao=Instance.new("AlignOrientation",h)
+        Hover.ao.Attachment0=Hover.att1
+        Hover.ao.Mode=Enum.OrientationAlignmentMode.OneAttachment
+        Hover.ao.MaxTorque=1e5
+        Hover.ao.Responsiveness=200
+        Hover.ao.CFrame=h.CFrame
     end
     return true
 end
 
-local function clearHoverBody()
-    if Hover.bv then Hover.bv:Destroy(); Hover.bv=nil end
-    if Hover.bg then Hover.bg:Destroy(); Hover.bg=nil end
+local function clearHover()
+    if Hover.ap then Hover.ap:Destroy(); Hover.ap=nil end
+    if Hover.ao then Hover.ao:Destroy(); Hover.ao=nil end
+    if Hover.att0 then Hover.att0:Destroy(); Hover.att0=nil end
+    if Hover.att1 then Hover.att1:Destroy(); Hover.att1=nil end
     Hover.mode="HOVER"
 end
 
-local function flyTo(targetPos,speed)
-    local h=hrp()
-    if not h or not Hover.bv then return end
-    local dir=targetPos-h.Position
-    local dist=dir.Magnitude
-    if dist<0.5 then
-        Hover.bv.Velocity=Vector3.zero
-        return
+local function flyTo(pos)
+    if Hover.ap then
+        Hover.ap.Position=pos
     end
-    local speedUse=math.min(speed,dist*8)
-    Hover.bv.Velocity=dir.Unit*speedUse
-    Hover.bg.CFrame=CFrame.new(h.Position,h.Position+Vector3.new(0,0,-1))
 end
 
 local function sendM1()
@@ -358,7 +396,7 @@ local function checkStuck()
             S.AFStuck+=1
             if S.AFStuck>=S.StuckThresh then
                 local hh=hum(); if hh then hh:ChangeState(Enum.HumanoidStateType.Jumping) end
-                h.CFrame=h.CFrame+Vector3.new(math.random(-10,10),5,math.random(-10,10))
+                h.CFrame=h.CFrame+Vector3.new(math.random(-5,5),5,math.random(-5,5))
                 S.AFStuck=0
             end
         else S.AFStuck=0 end
@@ -368,20 +406,17 @@ end
 
 _G.KD_Hub_SelectQuestTargets=selectQuestTargets
 
--- ============================================================
--- AUTOFARM HOVER LOOP
--- ============================================================
 task.spawn(function()
-    while task.wait(0.05) do
+    while task.wait(0.1) do
         if not S.AutoFarm then
             S.AFState="IDLE"
             S.AFTargets={}
-            clearHoverBody()
+            clearHover()
             continue
         end
 
         checkStuck()
-        ensureHoverBody()
+        ensureHover()
 
         local questEnemy=nil
         if _G.KD_Quest and _G.KD_Quest.enabled and _G.KD_Quest.current then
@@ -410,7 +445,6 @@ task.spawn(function()
         end
 
         if #S.AFTargets==0 then
-            if Hover.bv then Hover.bv.Velocity=Vector3.zero end
             continue
         end
 
@@ -429,18 +463,16 @@ task.spawn(function()
         local dipPos=enemyPos+Vector3.new(0,S.DipDepth,0)
 
         if Hover.mode=="HOVER" then
-            local distHover=(h.Position-hoverPos).Magnitude
-            if distHover>2 then
-                flyTo(hoverPos,S.FlySpeed)
-                S.AFState="MOVING"
-            else
+            flyTo(hoverPos)
+            local dist=(h.Position-hoverPos).Magnitude
+            if dist<3 then
                 Hover.mode="DIP"
             end
+            S.AFState="MOVING"
         elseif Hover.mode=="DIP" then
-            local distDip=(h.Position-dipPos).Magnitude
-            if distDip>2 then
-                flyTo(dipPos,S.FlySpeed*1.5)
-            else
+            flyTo(dipPos)
+            local dist=(h.Position-dipPos).Magnitude
+            if dist<2 then
                 doAttackAt()
                 S.AFState="ATTACKING"
                 Hover.lastDip=tick()
@@ -449,13 +481,9 @@ task.spawn(function()
         elseif Hover.mode=="RETURN" then
             local now=tick()
             if now-Hover.lastDip>S.DipDuration then
-                flyTo(hoverPos,S.FlySpeed)
-                local distUp=(h.Position-hoverPos).Magnitude
-                if distUp<3 then
-                    Hover.mode="HOVER"
-                end
-            else
-                if Hover.bv then Hover.bv.Velocity=Vector3.zero end
+                flyTo(hoverPos)
+                local dist=(h.Position-hoverPos).Magnitude
+                if dist<3 then Hover.mode="HOVER" end
             end
         end
     end
@@ -578,7 +606,6 @@ LP.Idled:Connect(function()
     if S.AntiAFK then pcall(function() VU:CaptureController(); VU:ClickButton2(Vector2.new()) end) end
 end)
 
--- UI
 local MainTab=MakeTab("Main",1)
 local CombatTab=MakeTab("Combat",2)
 local PlayerTab=MakeTab("Player",3)
@@ -586,11 +613,10 @@ local FarmTab=MakeTab("Farm",4)
 local TPTab=MakeTab("Teleport",5)
 local MiscTab=MakeTab("Misc",6)
 
-Section(MainTab,"AUTO FARM HOVER MODE")
+Section(MainTab,"AUTO FARM HOVER (mượt)")
 Toggle(MainTab,"Auto Farm (bay trên đầu)",S.AutoFarm,function(v) S.AutoFarm=v end)
-Slider(MainTab,"Độ cao hover",10,50,20,function(v) S.HoverHeight=v end)
-Slider(MainTab,"Độ sâu dip xuống",3,15,8,function(v) S.DipDepth=v end)
-Slider(MainTab,"Tốc độ bay",20,150,55,function(v) S.FlySpeed=v end)
+Slider(MainTab,"Độ cao hover",12,50,22,function(v) S.HoverHeight=v end)
+Slider(MainTab,"Độ sâu dip",3,15,8,function(v) S.DipDepth=v end)
 Slider(MainTab,"Số enemy gom",1,5,3,function(v) S.GroupSize=v end)
 Slider(MainTab,"Tầm tìm enemy",100,1000,500,function(v) S.MaxTargetDist=v end)
 Button(MainTab,"TP enemy gần nhất",function()
@@ -598,7 +624,7 @@ Button(MainTab,"TP enemy gần nhất",function()
     if #g>0 and g[1].hrp then tp(g[1].hrp.Position+Vector3.new(0,5,0)) end
 end)
 Button(MainTab,"Reset Farm",function()
-    S.AFTargets={}; S.AFState="IDLE"; clearHoverBody()
+    S.AFTargets={}; S.AFState="IDLE"; clearHover()
 end)
 
 Section(CombatTab,"COMBAT")
@@ -709,11 +735,11 @@ KD_HUB={SG=SG,Main=Main,Tabs=Tabs,MakeTab=MakeTab,
     State=S,Theme=T,WS=WS,LP=LP,UIS=UIS,Lighting=Lighting,
     Http=Http,Tele=Tele,VIM=VIM,VU=VU,Players=Players,
     char=char,hrp=hrp,hum=hum,tp=tp,enemies=enemies,
+    getPlayerLevel=getPlayerLevel,
     BMin=BMin,BClose=BClose,MiniBtn=MiniBtn}
 
-print("[KD Hub] FILE A loaded — HOVER MODE ready.")
--- KHÁNH DUY HUB | FILE B | Extra
-
+print("[KD Hub] FILE A loaded — SMOOTH HOVER + LEVEL READER ready.")
+-- KHÁNH DUY HUB | FILE B | Extra + Quest Level DB
 local H=KD_HUB
 local S=H.State; local T=H.Theme; local Tabs=H.Tabs
 local Toggle,Button,Slider,Section=H.Toggle,H.Button,H.Slider,H.Section
@@ -722,6 +748,7 @@ local Lighting=H.Lighting; local Http=H.Http; local Tele=H.Tele
 local VIM=H.VIM; local VU=H.VU; local Players=H.Players
 local char=H.char; local hrp=H.hrp; local tp=H.tp
 local enemies=H.enemies
+local getPlayerLevel=H.getPlayerLevel
 
 local lagOn=false
 local function lagFixOn()
@@ -859,30 +886,72 @@ task.spawn(function()
     end
 end)
 
+-- ============================================================
+-- QUEST DB ĐẦY ĐỦ — requiredLevel
+-- ============================================================
 local Quests={
-    {sea=1,quest="Bandits",npc="Bandit",enemy="Bandit"},
-    {sea=1,quest="Monkeys",npc="Monkey",enemy="Monkey"},
-    {sea=1,quest="Gorilla King",npc="Gorilla",enemy="Gorilla"},
-    {sea=1,quest="The Saw",npc="Saw",enemy="Saw"},
-    {sea=1,quest="Bobby",npc="Bobby",enemy="Bobby"},
-    {sea=1,quest="The Bear",npc="Bear",enemy="Bear"},
-    {sea=1,quest="Pirate Millionaire",npc="Pirate Millionaire",enemy="Pirate Millionaire"},
-    {sea=1,quest="Pistol Billionaire",npc="Pistol Billionaire",enemy="Pistol Billionaire"},
-    {sea=1,quest="Marine Captain",npc="Marine Captain",enemy="Marine Captain"},
-    {sea=1,quest="Marine Major",npc="Marine Major",enemy="Marine Major"},
-    {sea=2,quest="Kingdom Soldier",npc="Soldier",enemy="Soldier"},
-    {sea=2,quest="Diamond",npc="Diamond",enemy="Diamond"},
-    {sea=2,quest="Jeremy",npc="Jeremy",enemy="Jeremy"},
-    {sea=2,quest="Cursed Captain",npc="Cursed Captain",enemy="Cursed Captain"},
-    {sea=2,quest="Zombie",npc="Zombie",enemy="Zombie"},
-    {sea=2,quest="Ghost",npc="Ghost",enemy="Ghost"},
-    {sea=2,quest="Living Zombie",npc="Living Zombie",enemy="Living Zombie"},
-    {sea=2,quest="Demonic Soul",npc="Demonic Soul",enemy="Demonic Soul"},
-    {sea=3,quest="Sea Soldier",npc="Sea Soldier",enemy="Sea Soldier"},
-    {sea=3,quest="Fishman",npc="Fishman",enemy="Fishman"},
-    {sea=3,quest="Fishman Captain",npc="Fishman Captain",enemy="Fishman Captain"},
-    {sea=3,quest="Island Guard",npc="Island Guard",enemy="Island Guard"},
-    {sea=3,quest="Titan",npc="Titan",enemy="Titan"},
+    -- ===== SEA 1 =====
+    {sea=1,lvl=1,quest="Bandits",npc="Bandit",enemy="Bandit",pos=Vector3.new(-1140,15,3830)},
+    {sea=1,lvl=15,quest="Monkeys",npc="Monkey",enemy="Monkey",pos=Vector3.new(-1450,15,2900)},
+    {sea=1,lvl=40,quest="Gorilla King",npc="Gorilla",enemy="Gorilla",pos=Vector3.new(-1240,15,2900)},
+    {sea=1,lvl=75,quest="The Saw",npc="Saw",enemy="Saw",pos=Vector3.new(-1240,15,2900)},
+    {sea=1,lvl=100,quest="Bobby",npc="Bobby",enemy="Bobby",pos=Vector3.new(-1240,15,2900)},
+    {sea=1,lvl=150,quest="The Bear",npc="Bear",enemy="Bear",pos=Vector3.new(-1240,15,2900)},
+    {sea=1,lvl=200,quest="Pirate Millionaire",npc="Pirate Millionaire",enemy="Pirate Millionaire",pos=Vector3.new(-1000,15,-400)},
+    {sea=1,lvl=250,quest="Pistol Billionaire",npc="Pistol Billionaire",enemy="Pistol Billionaire",pos=Vector3.new(-1000,15,-400)},
+    {sea=1,lvl=300,quest="Marine Captain",npc="Marine Captain",enemy="Marine Captain",pos=Vector3.new(-5000,15,0)},
+    {sea=1,lvl=350,quest="Marine Major",npc="Marine Major",enemy="Marine Major",pos=Vector3.new(-5000,15,0)},
+    {sea=1,lvl=450,quest="Marine Vice Admiral",npc="Marine Vice Admiral",enemy="Marine Vice Admiral",pos=Vector3.new(-4000,15,-3000)},
+    {sea=1,lvl=500,quest="Marine Admiral",npc="Marine Admiral",enemy="Marine Admiral",pos=Vector3.new(-4000,15,-3000)},
+    {sea=1,lvl=600,quest="Swan Pirate",npc="Swan Pirate",enemy="Swan Pirate",pos=Vector3.new(-1200,15,700)},
+    {sea=1,lvl=700,quest="Dragon Crew",npc="Dragon Crew",enemy="Dragon Crew",pos=Vector3.new(-1500,15,300)},
+    {sea=1,lvl=875,quest="The Whitebeard Pirates",npc="Whitebeard Pirate",enemy="Whitebeard Pirate",pos=Vector3.new(-4000,15,-3000)},
+    {sea=1,lvl=1000,quest="Sky Bandit",npc="Sky Bandit",enemy="Sky Bandit",pos=Vector3.new(-2000,500,1500)},
+    {sea=1,lvl=1050,quest="Dark Master",npc="Dark Master",enemy="Dark Master",pos=Vector3.new(-2000,500,1500)},
+    {sea=1,lvl=1100,quest="God's Guard",npc="God's Guard",enemy="God's Guard",pos=Vector3.new(-2000,500,1500)},
+    {sea=1,lvl=1200,quest="Shanda",npc="Shanda",enemy="Shanda",pos=Vector3.new(-2000,500,1500)},
+    {sea=1,lvl=1250,quest="Royal Soldier",npc="Royal Soldier",enemy="Royal Soldier",pos=Vector3.new(-2000,500,1500)},
+    {sea=1,lvl=1275,quest="Galley Pirate",npc="Galley Pirate",enemy="Galley Pirate",pos=Vector3.new(-2000,500,1500)},
+    {sea=1,lvl=1300,quest="Galley Captain",npc="Galley Captain",enemy="Galley Captain",pos=Vector3.new(-2000,500,1500)},
+    {sea=1,lvl=1350,quest="Raider",npc="Raider",enemy="Raider",pos=Vector3.new(-2000,500,1500)},
+    {sea=1,lvl=1425,quest="Mercenary",npc="Mercenary",enemy="Mercenary",pos=Vector3.new(-2000,500,1500)},
+    {sea=1,lvl=1500,quest="Fountain City Guard",npc="Fountain City Guard",enemy="Fountain City Guard",pos=Vector3.new(-5000,15,4000)},
+    {sea=1,lvl=1525,quest="Fountain City Leader",npc="Fountain City Leader",enemy="Fountain City Leader",pos=Vector3.new(-5000,15,4000)},
+
+    -- ===== SEA 2 =====
+    {sea=2,lvl=700,quest="Kingdom Soldier",npc="Soldier",enemy="Soldier",pos=Vector3.new(-500,15,-3000)},
+    {sea=2,lvl=750,quest="Diamond",npc="Diamond",enemy="Diamond",pos=Vector3.new(-500,15,-3000)},
+    {sea=2,lvl=800,quest="Jeremy",npc="Jeremy",enemy="Jeremy",pos=Vector3.new(-500,15,-3000)},
+    {sea=2,lvl=900,quest="Cursed Captain",npc="Cursed Captain",enemy="Cursed Captain",pos=Vector3.new(2000,15,1500)},
+    {sea=2,lvl=950,quest="Zombie",npc="Zombie",enemy="Zombie",pos=Vector3.new(2000,15,1500)},
+    {sea=2,lvl=1000,quest="Ghost",npc="Ghost",enemy="Ghost",pos=Vector3.new(-6000,15,-2000)},
+    {sea=2,lvl=1050,quest="Living Zombie",npc="Living Zombie",enemy="Living Zombie",pos=Vector3.new(-6000,15,-2000)},
+    {sea=2,lvl=1100,quest="Demonic Soul",npc="Demonic Soul",enemy="Demonic Soul",pos=Vector3.new(-6000,15,-2000)},
+    {sea=2,lvl=1200,quest="Great Tree Soldier",npc="Tree Soldier",enemy="Tree Soldier",pos=Vector3.new(2000,15,-2000)},
+    {sea=2,lvl=1250,quest="Forest Pirate",npc="Forest Pirate",enemy="Forest Pirate",pos=Vector3.new(2000,15,-2000)},
+    {sea=2,lvl=1300,quest="Mythological Pirate",npc="Mythological Pirate",enemy="Mythological Pirate",pos=Vector3.new(2000,15,-2000)},
+    {sea=2,lvl=1400,quest="Jungle Pirate",npc="Jungle Pirate",enemy="Jungle Pirate",pos=Vector3.new(2000,15,-2000)},
+    {sea=2,lvl=1450,quest="Musketeer Pirate",npc="Musketeer Pirate",enemy="Musketeer Pirate",pos=Vector3.new(2000,15,-2000)},
+    {sea=2,lvl=1500,quest="Reborn Skeleton",npc="Reborn Skeleton",enemy="Reborn Skeleton",pos=Vector3.new(-6000,15,-2000)},
+    {sea=2,lvl=1550,quest="Living Zombie Captain",npc="Living Zombie Captain",enemy="Living Zombie Captain",pos=Vector3.new(-6000,15,-2000)},
+    {sea=2,lvl=1600,quest="Demonic Soul Captain",npc="Demonic Soul Captain",enemy="Demonic Soul Captain",pos=Vector3.new(-6000,15,-2000)},
+    {sea=2,lvl=1700,quest="Posessed Mummy",npc="Posessed Mummy",enemy="Posessed Mummy",pos=Vector3.new(-6000,15,-2000)},
+    {sea=2,lvl=1750,quest="Snow Trooper",npc="Snow Trooper",enemy="Snow Trooper",pos=Vector3.new(1500,15,-1000)},
+    {sea=2,lvl=1800,quest="Winter Warrior",npc="Winter Warrior",enemy="Winter Warrior",pos=Vector3.new(1500,15,-1000)},
+    {sea=2,lvl=1900,quest="Winter Archer",npc="Winter Archer",enemy="Winter Archer",pos=Vector3.new(1500,15,-1000)},
+    {sea=2,lvl=1950,quest="Ice Admiral",npc="Ice Admiral",enemy="Ice Admiral",pos=Vector3.new(1500,15,-1000)},
+
+    -- ===== SEA 3 =====
+    {sea=3,lvl=1500,quest="Sea Soldier",npc="Sea Soldier",enemy="Sea Soldier",pos=Vector3.new(-5000,15,4000)},
+    {sea=3,lvl=1600,quest="Fishman",npc="Fishman",enemy="Fishman",pos=Vector3.new(-1000,15,3000)},
+    {sea=3,lvl=1700,quest="Fishman Captain",npc="Fishman Captain",enemy="Fishman Captain",pos=Vector3.new(-1000,15,3000)},
+    {sea=3,lvl=1800,quest="Island Guard",npc="Island Guard",enemy="Island Guard",pos=Vector3.new(-5000,15,4000)},
+    {sea=3,lvl=1900,quest="Pirate",npc="Pirate",enemy="Pirate",pos=Vector3.new(-5000,15,4000)},
+    {sea=3,lvl=2000,quest="Marine",npc="Marine",enemy="Marine",pos=Vector3.new(-5000,15,4000)},
+    {sea=3,lvl=2100,quest="Titan",npc="Titan",enemy="Titan",pos=Vector3.new(-5000,15,4000)},
+    {sea=3,lvl=2200,quest="Titan Captain",npc="Titan Captain",enemy="Titan Captain",pos=Vector3.new(-5000,15,4000)},
+    {sea=3,lvl=2300,quest="Titan Guardian",npc="Titan Guardian",enemy="Titan Guardian",pos=Vector3.new(-5000,15,4000)},
+    {sea=3,lvl=2400,quest="Titan King",npc="Titan King",enemy="Titan King",pos=Vector3.new(-5000,15,4000)},
 }
 
 local Quest={enabled=false,current=nil,state="IDLE",count=0}
@@ -912,6 +981,22 @@ local function findEnemy(name)
     return nil
 end
 
+local function pickQuestByLevel()
+    local lvl = S.PlayerLevel or 1
+    local best=nil
+    local bestDiff=math.huge
+    for _,q in ipairs(Quests) do
+        if q.lvl <= lvl then
+            local diff = lvl - q.lvl
+            if diff < bestDiff and diff <= 300 then
+                best = q
+                bestDiff = diff
+            end
+        end
+    end
+    return best or Quests[1]
+end
+
 local function clickDialog()
     pcall(function()
         for _,gc in pairs(game:GetService("CoreGui"):GetDescendants()) do
@@ -931,18 +1016,32 @@ task.spawn(function()
         if not Quest.enabled then Quest.state="IDLE"; continue end
 
         if Quest.state=="IDLE" then
-            if not Quest.current then Quest.current=Quests[math.random(1,#Quests)] end
+            if not Quest.current then
+                Quest.current=pickQuestByLevel()
+            end
             Quest.state="TO_NPC"; Quest.count=0
         end
 
         if Quest.state=="TO_NPC" then
             if not Quest.current then Quest.state="IDLE"; continue end
-            local _,pos=findModel(Quest.current.npc)
+            local npcName=Quest.current.npc
+            local m,pos=findModel(npcName)
+            if not pos and Quest.current.pos then
+                tp(Quest.current.pos)
+                task.wait(1.5)
+                m,pos=findModel(npcName)
+            end
             if pos then
                 tp(pos.Position+Vector3.new(0,5,0))
                 task.wait(1)
                 clickDialog()
                 task.wait(0.5)
+                clickDialog()
+                task.wait(0.5)
+                Quest.state="FARMING"
+            elseif Quest.current.pos then
+                tp(Quest.current.pos)
+                task.wait(1)
                 clickDialog()
                 task.wait(0.5)
                 Quest.state="FARMING"
@@ -1052,19 +1151,19 @@ Button(ABTab,"Reset Position",function()
     local h=hrp(); if h then h.CFrame=CFrame.new(0,50,0) end
 end)
 
-Section(QTab,"QUEST SYNC (tự nhận + tự farm)")
+Section(QTab,"QUEST SYNC (theo level)")
 Toggle(QTab,"Auto Quest Sync",false,function(v) Quest.enabled=v; print("[KD Quest] "..(v and "ON" or "OFF")) end)
-Button(QTab,"Force Quest",function()
-    Quest.current=Quests[math.random(1,#Quests)]; Quest.state="TO_NPC"
+Button(QTab,"Force Quest theo level",function()
+    Quest.current=pickQuestByLevel(); Quest.state="TO_NPC"
 end)
 Button(QTab,"Reset Quest",function() Quest.state="IDLE"; Quest.current=nil; Quest.count=0 end)
 
 Section(QTab,"INFO")
 local qInfo=Instance.new("TextLabel")
-qInfo.Size=UDim2.new(1,0,0,60); qInfo.BackgroundColor3=T.Bg
+qInfo.Size=UDim2.new(1,0,0,80); qInfo.BackgroundColor3=T.Bg
 qInfo.TextColor3=T.Dim; qInfo.Font=T.Light; qInfo.TextSize=11
 qInfo.TextXAlignment=Enum.TextXAlignment.Left; qInfo.TextYAlignment=Enum.TextYAlignment.Top
-qInfo.Text="Quest: none\nState: IDLE\nFarm: 0"
+qInfo.Text="Level: ?\nQuest: none\nState: IDLE\nFarm: 0"
 qInfo.Parent=QTab
 Instance.new("UICorner",qInfo).CornerRadius=UDim.new(0,6)
 local qS=Instance.new("UIStroke",qInfo); qS.Color=T.Stroke; qS.Thickness=1; qS.Transparency=0.5
@@ -1073,7 +1172,8 @@ task.spawn(function()
     while task.wait(1) do
         if qInfo.Parent then
             local qn=Quest.current and Quest.current.quest or "none"
-            qInfo.Text="Quest: "..qn.."\nState: "..Quest.state.."\nFarm: "..Quest.count
+            local ql=Quest.current and Quest.current.lvl or "?"
+            qInfo.Text="Level: "..tostring(S.PlayerLevel).."\nQuest: "..qn.." (lvl "..ql..")\nState: "..Quest.state.."\nFarm: "..Quest.count
         else break end
     end
 end)
@@ -1099,5 +1199,5 @@ Toggle(H.Tabs["Misc"].page,"Fix Lag -70%",false,function(v)
 end)
 Toggle(H.Tabs["Misc"].page,"ESP Enemy",false,function(v) espSet(v) end)
 
-print("[KD Hub] FILE B loaded — Extra ready.")
-print("[KD Hub] FULL HUB COMPLETE — Hover Mode + Quest tự nhận.")
+print("[KD Hub] FILE B loaded — Quest Level DB ready.")
+print("[KD Hub] FULL HUB COMPLETE — Smooth Hover + Quest theo level.")
