@@ -1,7 +1,6 @@
 -- ============================================================
--- KHÁNH DUY HUB — FPS EDITION
--- Fix Lag + Aimbot + ESP + Auto Shoot
--- Dùng cho game FPS Roblox (SWAT: Elite Force, Arsenal, Phantom Forces...)
+-- KHÁNH DUY HUB — FPS EDITION (FIXED)
+-- Fix Lag + Aimbot + ESP (Player/NPC) + Auto Shoot
 -- ============================================================
 
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -211,43 +210,121 @@ local function Slider(p,txt,mn,mx,def,cb)
     end)
 end
 
+local function Dropdown(p,txt,options,def,cb)
+    local opened=false
+    local selected=def or options[1]
+    local f=Instance.new("Frame")
+    f.Size=UDim2.new(1,0,0,30); f.BackgroundColor3=T.Bg; f.Parent=p
+    Instance.new("UICorner",f).CornerRadius=UDim.new(0,6)
+    local fs=Instance.new("UIStroke",f); fs.Color=T.Stroke; fs.Thickness=1; fs.Transparency=0.5
+    local lbl=Instance.new("TextLabel")
+    lbl.Size=UDim2.new(1,-30,1,0); lbl.Position=UDim2.new(0,10,0,0)
+    lbl.BackgroundTransparency=1; lbl.Text=txt..": "..selected; lbl.TextColor3=T.Text
+    lbl.Font=T.Light; lbl.TextSize=12; lbl.TextXAlignment=Enum.TextXAlignment.Left; lbl.Parent=f
+    local arr=Instance.new("TextLabel")
+    arr.Size=UDim2.new(0,20,1,0); arr.Position=UDim2.new(1,-25,0,0)
+    arr.BackgroundTransparency=1; arr.Text="▼"; arr.TextColor3=T.Accent
+    arr.Font=T.Font; arr.TextSize=10; arr.Parent=f
+    local click=Instance.new("TextButton",f)
+    click.Size=UDim2.new(1,0,1,0); click.BackgroundTransparency=1; click.Text=""
+    local list=Instance.new("Frame")
+    list.Size=UDim2.new(1,0,0,0); list.BackgroundColor3=T.Panel
+    list.BorderSizePixel=0; list.Visible=false; list.Parent=f
+    Instance.new("UICorner",list).CornerRadius=UDim.new(0,6)
+    local ls=Instance.new("UIStroke",list); ls.Color=T.Stroke; ls.Thickness=1
+    local lay=Instance.new("UIListLayout",list); lay.Padding=UDim.new(0,2); lay.SortOrder=Enum.SortOrder.LayoutOrder
+    for i,opt in ipairs(options) do
+        local ob=Instance.new("TextButton")
+        ob.Size=UDim2.new(1,0,0,24); ob.BackgroundColor3=T.Bg
+        ob.Text=opt; ob.TextColor3=T.Text; ob.Font=T.Light; ob.TextSize=12
+        ob.LayoutOrder=i; ob.Parent=list
+        Instance.new("UICorner",ob).CornerRadius=UDim.new(0,4)
+        ob.MouseButton1Click:Connect(function()
+            selected=opt; lbl.Text=txt..": "..selected
+            list.Visible=false; opened=false; f.Size=UDim2.new(1,0,0,30)
+            if cb then pcall(cb,opt) end
+        end)
+    end
+    click.MouseButton1Click:Connect(function()
+        opened=not opened; list.Visible=opened
+        if opened then f.Size=UDim2.new(1,0,0,30+(#options*26)+10)
+        else f.Size=UDim2.new(1,0,0,30) end
+    end)
+end
+
 -- ============================================================
 -- STATE
 -- ============================================================
 local S={
     Aimbot=false,
-    AimbotFOV=150,        -- bán kính pixel từ tâm màn hình
-    AimbotSmooth=0.25,    -- 0 = tức thời, 1 = rất mượt
-    AimbotPart="Head",    -- Head | HumanoidRootPart | UpperTorso
+    AimbotFOV=150,
+    AimbotSmooth=0.25,
+    AimbotPart="Head",
     AutoShoot=false,
-    ShootDelay=0.1,       -- giây giữa các phát
+    ShootDelay=0.1,
     ESP=false,
     ESPPlayer=true,
     ESPNPC=true,
-    ESPTeam=false,        -- hiển thị đồng đội (thường tắt)
+    ESPTeam=false,
     LagFix=false,
     Target=nil,
     LastShoot=0,
+    NPCFolder=nil,
 }
 
 -- ============================================================
--- ESP — vẽ box + tên + khoảng cách
+-- NPC COLLECTOR — quét toàn bộ workspace + folder con
+-- ============================================================
+local function isPlayerCharacter(model)
+    for _,p in pairs(Players:GetPlayers()) do
+        if p.Character==model then return true end
+    end
+    return false
+end
+
+local function collectAllNPCs()
+    local list={}
+    for _,m in pairs(WS:GetDescendants()) do
+        if m:IsA("Model") and m:FindFirstChildOfClass("Humanoid") and m:FindFirstChild("Head") then
+            if not isPlayerCharacter(m) and m~=LP.Character then
+                local h=m:FindFirstChildOfClass("Humanoid")
+                if h and h.Health>0 then
+                    table.insert(list, m)
+                end
+            end
+        end
+    end
+    return list
+end
+
+-- Debug: in ra cấu trúc workspace để Freddy biết NPC nằm đâu
+local function debugWorkspace()
+    print("[KD] === WORKSPACE STRUCTURE ===")
+    for _,v in pairs(WS:GetChildren()) do
+        local childCount = #v:GetChildren()
+        print(string.format("  %s | %s | %d children", v.Name, v.ClassName, childCount))
+    end
+end
+
+-- ============================================================
+-- ESP
 -- ============================================================
 local espFolder=Instance.new("Folder",SG)
 espFolder.Name="ESP"
 
-local function createESP(model, color, label)
-    if not model:IsA("Model") then return end
+local espCache={}
+
+local function createESPForModel(model, color, label)
+    if not model or not model:IsA("Model") then return end
+    if espCache[model] then return end
     local head=model:FindFirstChild("Head")
     local hrp=model:FindFirstChild("HumanoidRootPart")
     local root=head or hrp
     if not root then return end
-    if model:FindFirstChild("KD_ESP_Box") then return end
 
-    -- BillboardGui cho tên + khoảng cách
     local bg=Instance.new("BillboardGui")
-    bg.Name="KD_ESP_Box"
-    bg.Size=UDim2.new(0,120,0,40)
+    bg.Name="KD_ESP"
+    bg.Size=UDim2.new(0,140,0,40)
     bg.StudsOffset=Vector3.new(0,3,0)
     bg.AlwaysOnTop=true
     bg.Parent=root
@@ -271,6 +348,8 @@ local function createESP(model, color, label)
     distLbl.TextSize=11
     distLbl.TextStrokeTransparency=0
 
+    espCache[model]=bg
+
     task.spawn(function()
         while bg.Parent and S.ESP do
             local h=LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
@@ -280,99 +359,91 @@ local function createESP(model, color, label)
             end
             task.wait(0.3)
         end
+        espCache[model]=nil
         bg:Destroy()
     end)
 end
 
-local function clearESP()
-    for _,d in pairs(WS:GetDescendants()) do
-        if d.Name=="KD_ESP_Box" then d:Destroy() end
+local function clearAllESP()
+    for _,bg in pairs(espCache) do
+        if bg and bg.Parent then bg:Destroy() end
+    end
+    espCache={}
+    for _,d in pairs(SG:GetDescendants()) do
+        if d.Name=="KD_ESP" then d:Destroy() end
     end
 end
 
 local function refreshESP()
-    clearESP()
+    clearAllESP()
     if not S.ESP then return end
 
-    -- Players
     if S.ESPPlayer then
         for _,p in pairs(Players:GetPlayers()) do
             if p~=LP and p.Character then
-                local teamCheck = true
+                local teamCheck=true
                 if not S.ESPTeam and p.Team and LP.Team and p.Team==LP.Team then
                     teamCheck=false
                 end
                 if teamCheck then
-                    createESP(p.Character, Color3.fromRGB(255,80,80), "[P]")
+                    createESPForModel(p.Character, Color3.fromRGB(255,80,80), "[P]")
                 end
             end
         end
     end
 
-    -- NPC / Enemy trong workspace (loại trừ player character)
     if S.ESPNPC then
-        for _,m in pairs(WS:GetChildren()) do
-            if m:IsA("Model") and m:FindFirstChildOfClass("Humanoid") and m:FindFirstChild("Head") then
-                -- không phải player character
-                local isPlayerChar=false
-                for _,p in pairs(Players:GetPlayers()) do
-                    if p.Character==m then isPlayerChar=true; break end
-                end
-                if not isPlayerChar and m~=LP.Character then
-                    createESP(m, Color3.fromRGB(255,200,0), "[NPC]")
-                end
-            end
-        end
-        -- thử folder Enemies nếu có (Blox Fruits style)
-        local en=WS:FindFirstChild("Enemies")
-        if en then
-            for _,m in pairs(en:GetChildren()) do
-                createESP(m, Color3.fromRGB(255,100,255), "[E]")
-            end
+        local npcs=collectAllNPCs()
+        for _,m in pairs(npcs) do
+            createESPForModel(m, Color3.fromRGB(255,200,0), "[NPC]")
         end
     end
 end
 
--- Refresh ESP mỗi 2 giây
 task.spawn(function()
     while task.wait(2) do
         if S.ESP then refreshESP() end
     end
 end)
 
--- Hook player mới vào
 Players.PlayerAdded:Connect(function(p)
     p.CharacterAdded:Connect(function()
         if S.ESP and S.ESPPlayer then
             task.wait(1)
             if p~=LP and p.Character then
-                createESP(p.Character, Color3.fromRGB(255,80,80), "[P]")
+                createESPForModel(p.Character, Color3.fromRGB(255,80,80), "[P]")
             end
         end
     end)
 end)
 
 -- ============================================================
--- AIMBOT — lock camera vào đầu địch trong vòng FOV
+-- AIMBOT — bao gồm cả NPC
 -- ============================================================
 local function getTargetPart(model)
     if S.AimbotPart=="Head" then return model:FindFirstChild("Head") end
-    if S.AimbotPart=="UpperTorso" then return model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") end
-    return model:FindFirstChild("HumanoidRootPart")
+    if S.AimbotPart=="UpperTorso" then
+        return model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or model:FindFirstChild("Head")
+    end
+    return model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Head")
 end
 
 local function isValidTarget(model)
     if not model or model==LP.Character then return false end
-    if not model:FindFirstChildOfClass("Humanoid") then return false end
+    if isPlayerCharacter(model) then
+        local p=Players:GetPlayerFromCharacter(model)
+        if p and not S.ESPTeam and p.Team and LP.Team and p.Team==LP.Team then
+            return false
+        end
+    end
     local h=model:FindFirstChildOfClass("Humanoid")
-    if h.Health<=0 then return false end
+    if not h or h.Health<=0 then return false end
     local part=getTargetPart(model)
     if not part then return false end
     return true
 end
 
 local function checkLOS(targetPart)
-    -- Raycast từ camera tới target part, xem có vật cản không
     local origin=Cam.CFrame.Position
     local targetPos=targetPart.Position
     local dir=(targetPos-origin)
@@ -381,12 +452,11 @@ local function checkLOS(targetPart)
     params.FilterDescendantsInstances={LP.Character, Cam}
     local result=WS:Raycast(origin, dir, params)
     if result then
-        -- nếu hit chính là target part hoặc part cùng model → clear
         if result.Instance==targetPart then return true end
         if result.Instance:IsDescendantOf(targetPart.Parent) then return true end
-        return false  -- bị vật cản
+        return false
     end
-    return true  -- không hit gì → clear
+    return true
 end
 
 local function worldToScreen(pos)
@@ -400,44 +470,56 @@ local function getFOVTarget()
     local closestDist=S.AimbotFOV
     local screenCenter=Vector2.new(Cam.ViewportSize.X/2, Cam.ViewportSize.Y/2)
 
+    -- Players
     for _,p in pairs(Players:GetPlayers()) do
         if p~=LP and p.Character and isValidTarget(p.Character) then
-            -- bỏ qua đồng đội nếu ESPTeam tắt (dùng chung setting)
-            local teamCheck=true
-            if not S.ESPTeam and p.Team and LP.Team and p.Team==LP.Team then
-                teamCheck=false
+            local part=getTargetPart(p.Character)
+            if part then
+                local screenPos=worldToScreen(part.Position)
+                if screenPos then
+                    local dist=(screenPos-screenCenter).Magnitude
+                    if dist<closestDist then
+                        closestDist=dist
+                        closest=p.Character
+                    end
+                end
             end
-            if teamCheck then
-                local part=getTargetPart(p.Character)
+        end
+    end
+
+    -- NPCs
+    if S.ESPNPC then
+        local npcs=collectAllNPCs()
+        for _,m in pairs(npcs) do
+            if isValidTarget(m) then
+                local part=getTargetPart(m)
                 if part then
                     local screenPos=worldToScreen(part.Position)
                     if screenPos then
                         local dist=(screenPos-screenCenter).Magnitude
                         if dist<closestDist then
                             closestDist=dist
-                            closest=p.Character
+                            closest=m
                         end
                     end
                 end
             end
         end
     end
+
     return closest
 end
 
--- Aimbot loop
 RunService.RenderStepped:Connect(function()
     if not S.Aimbot then return end
 
     local target=getFOVTarget()
     S.Target=target
-
     if not target then return end
 
     local part=getTargetPart(target)
     if not part then return end
 
-    -- Lock camera vào part (smooth)
     local targetPos=part.Position
     local currentCF=Cam.CFrame
     local desiredCF=CFrame.new(currentCF.Position, targetPos)
@@ -445,18 +527,15 @@ RunService.RenderStepped:Connect(function()
     if S.AimbotSmooth <= 0 then
         Cam.CFrame=desiredCF
     else
-        -- smooth lerp
         local alpha=1 - S.AimbotSmooth
         Cam.CFrame=currentCF:Lerp(desiredCF, alpha)
     end
 
-    -- Auto shoot nếu clear LOS
     if S.AutoShoot then
         local now=tick()
         if now - S.LastShoot >= S.ShootDelay then
             if checkLOS(part) then
                 S.LastShoot=now
-                -- bắn: M1 (mouse down + up)
                 pcall(function()
                     VIM:SendMouseButtonEvent(
                         math.floor(Cam.ViewportSize.X/2),
@@ -470,13 +549,15 @@ RunService.RenderStepped:Connect(function()
                         0, false, game, 0
                     )
                 end)
+                local tool=LP.Character and LP.Character:FindFirstChildOfClass("Tool")
+                if tool then pcall(function() tool:Activate() end) end
             end
         end
     end
 end)
 
 -- ============================================================
--- AIMBOT FOV CIRCLE (visual)
+-- FOV CIRCLE
 -- ============================================================
 local FOVCircle=Instance.new("Frame")
 FOVCircle.Size=UDim2.new(0, S.AimbotFOV*2, 0, S.AimbotFOV*2)
@@ -497,7 +578,6 @@ task.spawn(function()
         if S.Aimbot then
             FOVCircle.Size=UDim2.new(0, S.AimbotFOV*2, 0, S.AimbotFOV*2)
             FOVCircle.Position=UDim2.new(0.5, -S.AimbotFOV, 0.5, -S.AimbotFOV)
-            -- đổi màu nếu có target
             if S.Target then
                 fovStroke.Color=Color3.fromRGB(255,80,80)
                 fovStroke.Transparency=0.2
@@ -560,26 +640,34 @@ local AimbotTab=MakeTab("Aimbot",1)
 local ESPTab=MakeTab("ESP",2)
 local MiscTab=MakeTab("Misc",3)
 
--- AIMBOT TAB
 Section(AimbotTab,"AIMBOT")
-Toggle(AimbotTab,"Aimbot (lock vào địch)",S.Aimbot,function(v) S.Aimbot=v end)
+Toggle(AimbotTab,"Aimbot (lock vào địch/NPC)",S.Aimbot,function(v) S.Aimbot=v end)
 Slider(AimbotTab,"FOV bán kính (px)",50,500,150,function(v) S.AimbotFOV=v end)
-Slider(AimbotTab,"Smooth (0=tức thời, 1=mượt)",0,100,25,function(v) S.AimbotSmooth=v/100 end)
-Dropdown(AimbotTab,"Target Part",{"Head","UpperTorso","HumanoidRootPart"},function(v) S.AimbotPart=v end)
+Slider(AimbotTab,"Smooth (0=tức thời, 100=mượt)",0,100,25,function(v) S.AimbotSmooth=v/100 end)
+Dropdown(AimbotTab,"Target Part",{"Head","UpperTorso","HumanoidRootPart"},"Head",function(v) S.AimbotPart=v end)
 
 Section(AimbotTab,"AUTO SHOOT")
 Toggle(AimbotTab,"Auto Shoot (khi clear LOS)",S.AutoShoot,function(v) S.AutoShoot=v end)
 Slider(AimbotTab,"Shoot Delay (ms)",10,500,100,function(v) S.ShootDelay=v/1000 end)
 
--- ESP TAB
 Section(ESPTab,"ESP")
-Toggle(ESPTab,"ESP (bật/tắt tổng)",S.ESP,function(v) S.ESP=v; if v then refreshESP() else clearESP() end end)
+Toggle(ESPTab,"ESP (tổng)",S.ESP,function(v)
+    S.ESP=v
+    if v then refreshESP() else clearAllESP() end
+end)
 Toggle(ESPTab,"ESP Player",S.ESPPlayer,function(v) S.ESPPlayer=v; if S.ESP then refreshESP() end end)
-Toggle(ESPTab,"ESP NPC/Enemy",S.ESPNPC,function(v) S.ESPNPC=v; if S.ESP then refreshESP() end end)
+Toggle(ESPTab,"ESP NPC",S.ESPNPC,function(v) S.ESPNPC=v; if S.ESP then refreshESP() end end)
 Toggle(ESPTab,"Hiển thị đồng đội",S.ESPTeam,function(v) S.ESPTeam=v; if S.ESP then refreshESP() end end)
 Button(ESPTab,"Refresh ESP",function() if S.ESP then refreshESP() end end)
+Button(ESPTab,"Debug Workspace (xem log)",function() debugWorkspace() end)
+Button(ESPTab,"Đếm NPC hiện có",function()
+    local npcs=collectAllNPCs()
+    print("[KD] Tìm thấy "..#npcs.." NPC:")
+    for i,m in ipairs(npcs) do
+        if i<=20 then print("  "..i..". "..m.Name) end
+    end
+end)
 
--- MISC TAB
 Section(MiscTab,"FIX LAG")
 Toggle(MiscTab,"Fix Lag -70%",false,function(v)
     S.LagFix=v
@@ -600,13 +688,17 @@ task.spawn(function()
     while task.wait(0.3) do
         if info.Parent then
             local tn=S.Target and S.Target.Name or "none"
-            info.Text="Target: "..tn.."\nFOV: "..S.AimbotFOV.."px\nSmooth: "..math.floor(S.AimbotSmooth*100).."%"
+            local type="?"
+            if S.Target then
+                if isPlayerCharacter(S.Target) then type="Player" else type="NPC" end
+            end
+            info.Text="Target: "..tn.." ("..type..")\nFOV: "..S.AimbotFOV.."px\nSmooth: "..math.floor(S.AimbotSmooth*100).."%"
         else break end
     end
 end)
 
 -- ============================================================
--- ACTIVATE + MINIMIZE
+-- ACTIVATE + MINIMIZE (FIXED — chỉ 1 connect)
 -- ============================================================
 for _,t in pairs(Tabs) do
     t.btn.TextColor3=T.Dim; t.btn.BackgroundColor3=T.Panel
@@ -643,9 +735,21 @@ end)
 UIS.InputEnded:Connect(function(input)
     if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then miniDrag=false end
 end)
-MiniBtn.MouseButton1Click:Connect(function() Main.Visible=true; MiniBtn.Visible=false end)
-BMin.MouseButton1Click:Connect(function() Main.Visible=false; MiniBtn.Visible=true end)
-BClose.MouseButton1Click:Connect(function() SG:Destroy() end)
+
+-- CHỈ 1 connect cho mỗi nút
+MiniBtn.MouseButton1Click:Connect(function()
+    Main.Visible=true
+    MiniBtn.Visible=false
+end)
+
+BMin.MouseButton1Click:Connect(function()
+    Main.Visible=false
+    MiniBtn.Visible=true
+end)
+
+BClose.MouseButton1Click:Connect(function()
+    SG:Destroy()
+end)
 
 task.spawn(function()
     while SG.Parent do
@@ -656,4 +760,4 @@ task.spawn(function()
     end
 end)
 
-print("[KD Hub] FPS Edition loaded — Aimbot + ESP + LagFix ready.")
+print("[KD Hub] FPS FIXED loaded — NPC ESP + Aimbot NPC + Minimize OK.")
