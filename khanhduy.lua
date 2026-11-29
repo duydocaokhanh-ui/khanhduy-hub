@@ -1,4 +1,4 @@
--- KHÁNH DUY HUB | Part 1/4 | Blox Fruits | Delta 2.747
+-- KHÁNH DUY HUB | Part 1/6 | Init + GUI + Builders
 if not game:IsLoaded() then game.Loaded:Wait() end
 repeat task.wait() until game.Players.LocalPlayer and game.CoreGui
 if not (game.PlaceId==2753915549 or game.PlaceId==4442272183 or game.PlaceId==7449423635) then
@@ -208,81 +208,40 @@ local function Slider(p,txt,mn,mx,def,cb)
     end)
 end
 
-local function Dropdown(p,txt,options,cb)
-    local opened=false; local selected=options[1]
-    local f=Instance.new("Frame")
-    f.Size=UDim2.new(1,0,0,30); f.BackgroundColor3=T.Bg; f.Parent=p
-    Instance.new("UICorner",f).CornerRadius=UDim.new(0,6)
-    local fs=Instance.new("UIStroke",f); fs.Color=T.Stroke; fs.Thickness=1; fs.Transparency=0.5
-    local lbl=Instance.new("TextLabel")
-    lbl.Size=UDim2.new(1,-30,1,0); lbl.Position=UDim2.new(0,10,0,0)
-    lbl.BackgroundTransparency=1; lbl.Text=txt..": "..selected; lbl.TextColor3=T.Text
-    lbl.Font=T.Light; lbl.TextSize=12; lbl.TextXAlignment=Enum.TextXAlignment.Left; lbl.Parent=f
-    local arr=Instance.new("TextLabel")
-    arr.Size=UDim2.new(0,20,1,0); arr.Position=UDim2.new(1,-25,0,0)
-    arr.BackgroundTransparency=1; arr.Text="▼"; arr.TextColor3=T.Accent
-    arr.Font=T.Font; arr.TextSize=10; arr.Parent=f
-    local click=Instance.new("TextButton",f)
-    click.Size=UDim2.new(1,0,1,0); click.BackgroundTransparency=1; click.Text=""
-    local list=Instance.new("Frame")
-    list.Size=UDim2.new(1,0,0,0); list.BackgroundColor3=T.Panel
-    list.BorderSizePixel=0; list.Visible=false; list.Parent=f
-    Instance.new("UICorner",list).CornerRadius=UDim.new(0,6)
-    local ls=Instance.new("UIStroke",list); ls.Color=T.Stroke; ls.Thickness=1
-    local lay=Instance.new("UIListLayout",list); lay.Padding=UDim.new(0,2); lay.SortOrder=Enum.SortOrder.LayoutOrder
-    local pad=Instance.new("UIPadding",list)
-    pad.PaddingTop=UDim.new(0,4); pad.PaddingBottom=UDim.new(0,4)
-    pad.PaddingLeft=UDim.new(0,4); pad.PaddingRight=UDim.new(0,4)
-    for i,opt in ipairs(options) do
-        local ob=Instance.new("TextButton")
-        ob.Size=UDim2.new(1,0,0,24); ob.BackgroundColor3=T.Bg
-        ob.Text=opt; ob.TextColor3=T.Text; ob.Font=T.Light; ob.TextSize=12
-        ob.LayoutOrder=i; ob.Parent=list
-        Instance.new("UICorner",ob).CornerRadius=UDim.new(0,4)
-        ob.MouseButton1Click:Connect(function()
-            selected=opt; lbl.Text=txt..": "..selected
-            list.Visible=false; opened=false; f.Size=UDim2.new(1,0,0,30)
-            if cb then pcall(cb,opt) end
-        end)
-    end
-    click.MouseButton1Click:Connect(function()
-        opened=not opened; list.Visible=opened
-        if opened then f.Size=UDim2.new(1,0,0,30+(#options*26)+10)
-        else f.Size=UDim2.new(1,0,0,30) end
-    end)
-end
-
 local S={
-    AutoFarm=false, AutoFarmState="IDLE", AutoFarmTarget=nil,
+    AutoFarm=false, AutoFarmState="IDLE", AutoFarmTarget=nil, AutoFarmTargets={},
     AutoFarmLastAttack=0, AutoFarmLastMove=0, AutoFarmLastPos=nil,
     AutoFarmStuck=0, AutoFarmStuckCheck=0,
     AutoAttack=false, KillAura=false, FastAttack=false, AutoBounty=false,
     AutoFish=false, AutoChest=false,
     Fly=false, Noclip=false, InfJump=false, NoStun=false, GodMode=false,
     AntiAFK=true, ESP=false, LagFix=false,
-    ATTACK_INTERVAL=0.15, MOVE_INTERVAL=0.30,
-    STUCK_THRESHOLD=3, STUCK_DISTANCE=5, MAX_TARGET_DIST=300,
+    ATTACK_INTERVAL=0.12, MOVE_INTERVAL=0.25,
+    STUCK_THRESHOLD=3, STUCK_DISTANCE=5,
+    MAX_TARGET_DIST=500,
+    FARM_GROUP_SIZE=3,
+    ATTACK_RANGE=80,
 }
 
--- Expose cho Part 2-4
 _G.KD_State=S
 _G.KD_Theme=T
 _G.KD_Tabs=Tabs
 _G.KD_MakeTab=MakeTab
-_G.KD_Builders={Toggle=Toggle,Button=Button,Slider=Slider,Section=Section,Dropdown=Dropdown}
+_G.KD_Builders={Toggle=Toggle,Button=Button,Slider=Slider,Section=Section}
 _G.KD_SG=SG
 _G.KD_Main=Main
 _G.KD_BClose=BClose
 _G.KD_BMin=BMin
 _G.KD_MainGlow=mG
 _G.KD_TitleStroke=tS
+_G.KD_UIS=UIS
 
 print("[KD Hub] Part 1 loaded — GUI ready.")
--- KHÁNH DUY HUB | Part 2/4 | AutoFarm v2 + Combat
+-- KHÁNH DUY HUB | Part 2/6 | AutoFarm v3 + Combat
 
 local S=_G.KD_State; local T=_G.KD_Theme; local Tabs=_G.KD_Tabs
 local B=_G.KD_Builders
-local Toggle,Button,Slider,Section,Dropdown=B.Toggle,B.Button,B.Slider,B.Section,B.Dropdown
+local Toggle,Button,Slider,Section=B.Toggle,B.Button,B.Slider,B.Section
 local MakeTab=_G.KD_MakeTab
 local WS=game:GetService("Workspace")
 local Players=game:GetService("Players")
@@ -294,39 +253,68 @@ local function hum() local c=char(); return c and c:FindFirstChildOfClass("Human
 local function enemyFolder() return WS:FindFirstChild("Enemies") end
 local function tp(pos) local h=hrp(); if h then h.CFrame=CFrame.new(pos) end end
 
+-- ============================================================
+-- AUTOFARM v3
+-- Gom 3 enemy gần nhất, TP tới trung bình cộng, đánh AoE
+-- ============================================================
+
 local function scoreEnemy(e,myPos)
     local eh=e:FindFirstChild("HumanoidRootPart")
     local hh=e:FindFirstChildOfClass("Humanoid")
-    if not eh or not hh or hh.Health<=0 then return -math.huge end
+    if not eh or not hh or hh.Health<=0 then return nil end
     local dist=(myPos-eh.Position).Magnitude
-    if dist>S.MAX_TARGET_DIST then return -math.huge end
+    if dist>S.MAX_TARGET_DIST then return nil end
     local score=0
     score-=dist*0.5
     score+=(1-hh.Health/hh.MaxHealth)*50
     if hh.MaxHealth>5000 then score-=30 end
-    return score
+    return score,eh,hh
 end
 
-local function selectTarget()
-    local h=hrp(); if not h then return nil end
+local function selectTopEnemies(n)
+    local h=hrp()
+    if not h then return {} end
     local myPos=h.Position
-    local folder=enemyFolder(); if not folder then return nil end
-    local best,bestScore=nil,-math.huge
+    local folder=enemyFolder()
+    if not folder then return {} end
+    local scored={}
     for _,e in pairs(folder:GetChildren()) do
-        local s=scoreEnemy(e,myPos)
-        if s>bestScore then bestScore=s; best=e end
+        local s,eh,hh=scoreEnemy(e,myPos)
+        if s then
+            table.insert(scored,{enemy=e, score=s, hrp=eh, hum=hh, dist=(myPos-eh.Position).Magnitude})
+        end
     end
-    return best
+    table.sort(scored,function(a,b) return a.score>b.score end)
+    local result={}
+    for i=1,math.min(n,#scored) do
+        result[i]=scored[i]
+    end
+    return result
+end
+
+local function getGroupCenter(group)
+    if #group==0 then return nil end
+    local sum=Vector3.zero
+    local count=0
+    for _,item in ipairs(group) do
+        if item.hrp then
+            sum+=item.hrp.Position
+            count+=1
+        end
+    end
+    if count==0 then return nil end
+    return sum/count
 end
 
 local function farmMoveTo(pos)
-    local h=hrp(); if not h then return end
+    local h=hrp()
+    if not h then return end
     local now=tick()
     if now-S.AutoFarmLastMove<S.MOVE_INTERVAL then return end
     S.AutoFarmLastMove=now
     local dist=(h.Position-pos).Magnitude
-    if dist<10 then return end
-    h.CFrame=CFrame.new(pos+Vector3.new(0,5,0))
+    if dist<8 then return end
+    h.CFrame=CFrame.new(pos+Vector3.new(0,4,0))
 end
 
 local function farmAttack()
@@ -334,14 +322,24 @@ local function farmAttack()
     if now-S.AutoFarmLastAttack<S.ATTACK_INTERVAL then return end
     S.AutoFarmLastAttack=now
     local tool=char():FindFirstChildOfClass("Tool")
-    if tool then pcall(function() tool:Activate() end) end
+    if tool then
+        pcall(function() tool:Activate() end)
+    end
+    -- nếu có skill AoE, kích hoạt thêm
+    pcall(function()
+        local h=hum()
+        if h then
+            h:SetAttribute("AttackRange",S.ATTACK_RANGE)
+        end
+    end)
 end
 
 local function checkStuck()
     local now=tick()
     if now-S.AutoFarmStuckCheck<2 then return end
     S.AutoFarmStuckCheck=now
-    local h=hrp(); if not h then return end
+    local h=hrp()
+    if not h then return end
     local pos=h.Position
     if S.AutoFarmLastPos then
         local moved=(pos-S.AutoFarmLastPos).Magnitude
@@ -353,46 +351,65 @@ local function checkStuck()
                 h.CFrame=h.CFrame+Vector3.new(math.random(-20,20),10,math.random(-20,20))
                 S.AutoFarmStuck=0
             end
-        else S.AutoFarmStuck=0 end
+        else
+            S.AutoFarmStuck=0
+        end
     end
     S.AutoFarmLastPos=pos
 end
 
 task.spawn(function()
     while task.wait(0.1) do
-        if not S.AutoFarm then S.AutoFarmState="IDLE"; S.AutoFarmTarget=nil; continue end
+        if not S.AutoFarm then
+            S.AutoFarmState="IDLE"
+            S.AutoFarmTargets={}
+            continue
+        end
         checkStuck()
-        if S.AutoFarmState=="IDLE" or S.AutoFarmState=="MOVING" then
-            local th=S.AutoFarmTarget and S.AutoFarmTarget:FindFirstChild("Humanoid")
-            if not S.AutoFarmTarget or not th or th.Health<=0 or not S.AutoFarmTarget.Parent then
-                S.AutoFarmTarget=selectTarget()
-                S.AutoFarmState=S.AutoFarmTarget and "MOVING" or "IDLE"
-            end
-            if S.AutoFarmTarget then
-                local eh=S.AutoFarmTarget:FindFirstChild("HumanoidRootPart")
-                if eh then
-                    local h=hrp()
-                    if h then
-                        local dist=(h.Position-eh.Position).Magnitude
-                        if dist<15 then S.AutoFarmState="ATTACKING"
-                        else farmMoveTo(eh.Position) end
-                    end
+
+        -- Chọn lại nhóm 3 enemy nếu cần
+        local needRefresh=false
+        if #S.AutoFarmTargets==0 then
+            needRefresh=true
+        else
+            for _,item in ipairs(S.AutoFarmTargets) do
+                local hh=item.enemy and item.enemy:FindFirstChildOfClass("Humanoid")
+                if not item.enemy or not item.enemy.Parent or not hh or hh.Health<=0 then
+                    needRefresh=true
+                    break
                 end
             end
         end
-        if S.AutoFarmState=="ATTACKING" then
-            local th=S.AutoFarmTarget and S.AutoFarmTarget:FindFirstChild("Humanoid")
-            if not th or th.Health<=0 then S.AutoFarmTarget=nil; S.AutoFarmState="IDLE"
-            else
-                farmAttack()
-                local eh=S.AutoFarmTarget:FindFirstChild("HumanoidRootPart")
+
+        if needRefresh then
+            S.AutoFarmTargets=selectTopEnemies(S.FARM_GROUP_SIZE)
+            S.AutoFarmState=#S.AutoFarmTargets>0 and "MOVING" or "IDLE"
+        end
+
+        if #S.AutoFarmTargets>0 then
+            -- Tính tâm cụm 3 con
+            local center=getGroupCenter(S.AutoFarmTargets)
+            if center then
                 local h=hrp()
-                if eh and h and (h.Position-eh.Position).Magnitude>20 then S.AutoFarmState="MOVING" end
+                if h then
+                    local dist=(h.Position-center).Magnitude
+                    -- Nếu chưa vào tầm đánh → TP tới tâm cụm
+                    if dist>S.ATTACK_RANGE then
+                        S.AutoFarmState="MOVING"
+                        farmMoveTo(center)
+                    else
+                        S.AutoFarmState="ATTACKING"
+                        farmAttack()
+                    end
+                end
             end
         end
     end
 end)
 
+-- ============================================================
+-- COMBAT LOOPS
+-- ============================================================
 task.spawn(function()
     while task.wait(0.1) do
         if S.AutoAttack then
@@ -408,13 +425,15 @@ task.spawn(function()
     while task.wait(0.1) do
         if S.KillAura then
             pcall(function()
-                local h=hrp(); if not h then return end
+                local h=hrp()
+                if not h then return end
                 local tool=char():FindFirstChildOfClass("Tool")
-                local folder=enemyFolder(); if not folder then return end
+                local folder=enemyFolder()
+                if not folder then return end
                 for _,e in pairs(folder:GetChildren()) do
                     local eh=e:FindFirstChild("HumanoidRootPart")
                     local hh=e:FindFirstChildOfClass("Humanoid")
-                    if eh and hh and hh.Health>0 and (h.Position-eh.Position).Magnitude<60 then
+                    if eh and hh and hh.Health>0 and (h.Position-eh.Position).Magnitude<80 then
                         if tool then tool:Activate() end
                     end
                 end
@@ -455,33 +474,40 @@ task.spawn(function()
     end
 end)
 
+-- ============================================================
+-- UI — Main + Combat tab
+-- ============================================================
 local MainTab=Tabs["Main"] and Tabs["Main"].page or MakeTab("Main",1)
 local CombatTab=Tabs["Combat"] and Tabs["Combat"].page or MakeTab("Combat",2)
 
-Section(MainTab,"AUTO FARM v2")
-Toggle(MainTab,"Auto Farm (state machine)",S.AutoFarm,function(v) S.AutoFarm=v end)
-Button(MainTab,"TP tới enemy gần nhất",function()
-    local e=selectTarget()
-    if e and e:FindFirstChild("HumanoidRootPart") then
-        tp(e.HumanoidRootPart.Position+Vector3.new(0,5,0))
+Section(MainTab,"AUTO FARM v3 (gom 3 con, tầm xa)")
+Toggle(MainTab,"Auto Farm",S.AutoFarm,function(v) S.AutoFarm=v end)
+Slider(MainTab,"Số enemy gom (1-5)",1,5,3,function(v) S.FARM_GROUP_SIZE=v end)
+Slider(MainTab,"Tầm đánh (studs)",40,200,80,function(v) S.ATTACK_RANGE=v end)
+Slider(MainTab,"Tầm tìm enemy (studs)",100,1000,500,function(v) S.MAX_TARGET_DIST=v end)
+Button(MainTab,"TP tới cụm enemy gần nhất",function()
+    local g=selectTopEnemies(1)
+    if #g>0 and g[1].hrp then
+        tp(g[1].hrp.Position+Vector3.new(0,5,0))
     end
 end)
 Button(MainTab,"Reset Farm State",function()
-    S.AutoFarmTarget=nil; S.AutoFarmState="IDLE"
+    S.AutoFarmTargets={}
+    S.AutoFarmState="IDLE"
 end)
 
 Section(CombatTab,"COMBAT")
 Toggle(CombatTab,"Auto Attack",S.AutoAttack,function(v) S.AutoAttack=v end)
-Toggle(CombatTab,"Kill Aura (r=60)",S.KillAura,function(v) S.KillAura=v end)
+Toggle(CombatTab,"Kill Aura (r=80)",S.KillAura,function(v) S.KillAura=v end)
 Toggle(CombatTab,"Fast Attack",S.FastAttack,function(v) S.FastAttack=v end)
 Toggle(CombatTab,"Auto Bounty (PvP)",S.AutoBounty,function(v) S.AutoBounty=v end)
 
-print("[KD Hub] Part 2 loaded — AutoFarm v2 + Combat ready.")
--- KHÁNH DUY HUB | Part 3/4 | Movement + Farm phụ + Teleport
+print("[KD Hub] Part 2 loaded — AutoFarm v3 + Combat ready.")
+-- KHÁNH DUY HUB | Part 3/6 | Movement + Farm phụ + Teleport
 
 local S=_G.KD_State; local T=_G.KD_Theme; local Tabs=_G.KD_Tabs
 local B=_G.KD_Builders
-local Toggle,Button,Slider,Section,Dropdown=B.Toggle,B.Button,B.Slider,B.Section,B.Dropdown
+local Toggle,Button,Slider,Section=B.Toggle,B.Button,B.Slider,B.Section
 local MakeTab=_G.KD_MakeTab
 local WS=game:GetService("Workspace")
 local UIS=game:GetService("UserInputService")
@@ -494,7 +520,6 @@ local function hrp() local c=char(); return c and c:FindFirstChild("HumanoidRoot
 local function hum() local c=char(); return c and c:FindFirstChildOfClass("Humanoid") end
 local function tp(pos) local h=hrp(); if h then h.CFrame=CFrame.new(pos) end end
 
--- Auto Fish
 task.spawn(function()
     while task.wait(1) do
         if S.AutoFish then
@@ -507,7 +532,6 @@ task.spawn(function()
     end
 end)
 
--- Auto Chest
 task.spawn(function()
     while task.wait(1) do
         if S.AutoChest then
@@ -525,7 +549,6 @@ task.spawn(function()
     end
 end)
 
--- Fly
 local fBV,fBG
 task.spawn(function()
     while task.wait(0.1) do
@@ -553,7 +576,6 @@ task.spawn(function()
     end
 end)
 
--- Noclip
 RunService.Stepped:Connect(function()
     if S.Noclip then
         local c=LP.Character
@@ -565,14 +587,12 @@ RunService.Stepped:Connect(function()
     end
 end)
 
--- Inf Jump
 UIS.JumpRequest:Connect(function()
     if S.InfJump then
         local h=hum(); if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
     end
 end)
 
--- No Stun
 task.spawn(function()
     while task.wait(0.5) do
         if S.NoStun then
@@ -583,7 +603,6 @@ task.spawn(function()
     end
 end)
 
--- God Mode client
 task.spawn(function()
     while task.wait(0.5) do
         if S.GodMode then
@@ -634,17 +653,17 @@ for _,i in ipairs(islands) do
 end
 
 print("[KD Hub] Part 3 loaded — Movement + Farm + Teleport ready.")
--- KHÁNH DUY HUB | Part 4/4 | LagFix + ESP + Misc + Final
+-- KHÁNH DUY HUB | Part 4/6 | LagFix + ESP + Misc + Fix minimize
 
 local S=_G.KD_State; local T=_G.KD_Theme; local Tabs=_G.KD_Tabs
 local B=_G.KD_Builders
-local Toggle,Button,Slider,Section,Dropdown=B.Toggle,B.Button,B.Slider,B.Section,B.Dropdown
+local Toggle,Button,Slider,Section=B.Toggle,B.Button,B.Slider,B.Section
 local MakeTab=_G.KD_MakeTab
 local SG=_G.KD_SG; local Main=_G.KD_Main
 local BClose=_G.KD_BClose; local BMin=_G.KD_BMin
 local mG=_G.KD_MainGlow; local tS=_G.KD_TitleStroke
+local UIS=_G.KD_UIS
 local WS=game:GetService("Workspace")
-local UIS=game:GetService("UserInputService")
 local Lighting=game:GetService("Lighting")
 local Http=game:GetService("HttpService")
 local Tele=game:GetService("TeleportService")
@@ -655,7 +674,7 @@ local LP=Players.LocalPlayer
 local function char() return LP.Character or LP.CharacterAdded:Wait() end
 local function hrp() local c=char(); return c and c:FindFirstChild("HumanoidRootPart") end
 
--- LAG FIX -70%
+-- LAG FIX
 local lagOn=false
 local function lagFixOn()
     if lagOn then return end
@@ -769,7 +788,7 @@ end)
 local MiscTab=Tabs["Misc"] and Tabs["Misc"].page or MakeTab("Misc",6)
 
 Section(MiscTab,"LAG FIX")
-Toggle(MiscTab,"Fix Lag -70% (đồ hoạ thấp)",false,function(v)
+Toggle(MiscTab,"Fix Lag -70%",false,function(v)
     S.LagFix=v
     if v then lagFixOn(); hookNewParts() else lagFixOff() end
 end)
@@ -792,6 +811,64 @@ end)
 Button(MiscTab,"Rejoin",function() Tele:Teleport(game.PlaceId,LP) end)
 Button(MiscTab,"Destroy Hub",function() SG:Destroy() end)
 
+-- ============================================================
+-- FIX MINIMIZE — nút mini floating
+-- ============================================================
+local MiniBtn=Instance.new("TextButton")
+MiniBtn.Size=UDim2.new(0,48,0,48)
+MiniBtn.Position=UDim2.new(0,20,0.5,-24)
+MiniBtn.BackgroundColor3=T.Panel
+MiniBtn.Text="KD"
+MiniBtn.TextColor3=T.Glow
+MiniBtn.Font=T.Font
+MiniBtn.TextSize=14
+MiniBtn.Visible=false
+MiniBtn.Active=true
+MiniBtn.Parent=SG
+Instance.new("UICorner",MiniBtn).CornerRadius=UDim.new(1,0)
+local miniStroke=Instance.new("UIStroke",MiniBtn)
+miniStroke.Color=T.Stroke
+miniStroke.Thickness=2
+
+local miniDragging=false
+local miniDragStart=nil
+local miniStartPos=nil
+MiniBtn.InputBegan:Connect(function(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+        miniDragging=true
+        miniDragStart=input.Position
+        miniStartPos=MiniBtn.Position
+    end
+end)
+UIS.InputChanged:Connect(function(input)
+    if miniDragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
+        local delta=input.Position-miniDragStart
+        MiniBtn.Position=UDim2.new(
+            miniStartPos.X.Scale, miniStartPos.X.Offset+delta.X,
+            miniStartPos.Y.Scale, miniStartPos.Y.Offset+delta.Y
+        )
+    end
+end)
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+        miniDragging=false
+    end
+end)
+
+MiniBtn.MouseButton1Click:Connect(function()
+    Main.Visible=true
+    MiniBtn.Visible=false
+end)
+
+BMin.MouseButton1Click:Connect(function()
+    Main.Visible=false
+    MiniBtn.Visible=true
+end)
+
+BClose.MouseButton1Click:Connect(function()
+    SG:Destroy()
+end)
+
 -- Activate Main tab
 for _,t in pairs(Tabs) do
     t.btn.TextColor3=T.Dim; t.btn.BackgroundColor3=T.Panel
@@ -804,10 +881,6 @@ if Tabs["Main"] then
     Tabs["Main"].page.Visible=true
 end
 
--- Close/Min
-BClose.MouseButton1Click:Connect(function() SG:Destroy() end)
-BMin.MouseButton1Click:Connect(function() Main.Visible=not Main.Visible end)
-
 -- Neon pulse
 task.spawn(function()
     while SG.Parent do
@@ -818,15 +891,14 @@ task.spawn(function()
     end
 end)
 
-print("[KD Hub] Part 4 loaded — FULL HUB READY.")
--- KHÁNH DUY HUB | Part 5/6 FIXED | AntiBan + Quest Sync
+print("[KD Hub] Part 4 loaded — LagFix + ESP + Mini button ready.")
+-- KHÁNH DUY HUB | Part 5/6 | AntiBan + Quest Sync
 
 local S=_G.KD_State; local T=_G.KD_Theme; local Tabs=_G.KD_Tabs
 local B=_G.KD_Builders
-local Toggle,Button,Slider,Section,Dropdown=B.Toggle,B.Button,B.Slider,B.Section,B.Dropdown
+local Toggle,Button,Slider,Section=B.Toggle,B.Button,B.Slider,B.Section
 local MakeTab=_G.KD_MakeTab
 local WS=game:GetService("Workspace")
-local UIS=game:GetService("UserInputService")
 local Players=game:GetService("Players")
 local LP=Players.LocalPlayer
 local VIM=game:GetService("VirtualInputManager")
@@ -835,7 +907,7 @@ local function char() return LP.Character or LP.CharacterAdded:Wait() end
 local function hrp() local c=char(); return c and c:FindFirstChild("HumanoidRootPart") end
 local function tp(pos) local h=hrp(); if h then h.CFrame=CFrame.new(pos) end end
 
--- ===== ANTI-BAN =====
+-- ANTI-BAN
 local AntiBan={enabled=false, lastJitter=0}
 
 local function antiBanJitter()
@@ -874,47 +946,38 @@ task.spawn(function()
             antiBanJitter()
             if math.random(1,10)==1 then antiBanHumanize() end
         end
-    end
+    end)
 end)
 
--- ===== QUEST DB =====
+-- QUEST DB (tách quest name và npc name)
 local Quests={
-    -- Sea 1
-    {sea=1, quest="Bandits", npc="Bandit", enemy="Bandit", required=5},
-    {sea=1, quest="Monkeys", npc="Monkey", enemy="Monkey", required=5},
-    {sea=1, quest="Gorilla King", npc="Gorilla", enemy="Gorilla", required=3},
-    {sea=1, quest="The Saw", npc="Saw", enemy="Saw", required=1},
-    {sea=1, quest="Bobby", npc="Bobby", enemy="Bobby", required=1},
-    {sea=1, quest="The Bear", npc="Bear", enemy="Bear", required=1},
-    {sea=1, quest="Pirate Millionaire", npc="Pirate Millionaire", enemy="Pirate Millionaire", required=1},
-    {sea=1, quest="Pistol Billionaire", npc="Pistol Billionaire", enemy="Pistol Billionaire", required=1},
-    {sea=1, quest="Marine Captain", npc="Marine Captain", enemy="Marine Captain", required=3},
-    {sea=1, quest="Marine Major", npc="Marine Major", enemy="Marine Major", required=3},
-    -- Sea 2
-    {sea=2, quest="Kingdom Soldier", npc="Soldier", enemy="Soldier", required=5},
-    {sea=2, quest="Diamond", npc="Diamond", enemy="Diamond", required=1},
-    {sea=2, quest="Jeremy", npc="Jeremy", enemy="Jeremy", required=1},
-    {sea=2, quest="Cursed Captain", npc="Cursed Captain", enemy="Cursed Captain", required=1},
-    {sea=2, quest="Zombie", npc="Zombie", enemy="Zombie", required=5},
-    {sea=2, quest="Ghost", npc="Ghost", enemy="Ghost", required=5},
-    {sea=2, quest="Living Zombie", npc="Living Zombie", enemy="Living Zombie", required=5},
-    {sea=2, quest="Demonic Soul", npc="Demonic Soul", enemy="Demonic Soul", required=3},
-    -- Sea 3
-    {sea=3, quest="Sea Soldier", npc="Sea Soldier", enemy="Sea Soldier", required=5},
-    {sea=3, quest="Fishman", npc="Fishman", enemy="Fishman", required=5},
-    {sea=3, quest="Fishman Captain", npc="Fishman Captain", enemy="Fishman Captain", required=1},
-    {sea=3, quest="Island Guard", npc="Island Guard", enemy="Island Guard", required=3},
-    {sea=3, quest="Titan", npc="Titan", enemy="Titan", required=1},
+    {sea=1, quest="Bandits", npc="Bandit", enemy="Bandit"},
+    {sea=1, quest="Monkeys", npc="Monkey", enemy="Monkey"},
+    {sea=1, quest="Gorilla King", npc="Gorilla", enemy="Gorilla"},
+    {sea=1, quest="The Saw", npc="Saw", enemy="Saw"},
+    {sea=1, quest="Bobby", npc="Bobby", enemy="Bobby"},
+    {sea=1, quest="The Bear", npc="Bear", enemy="Bear"},
+    {sea=1, quest="Pirate Millionaire", npc="Pirate Millionaire", enemy="Pirate Millionaire"},
+    {sea=1, quest="Pistol Billionaire", npc="Pistol Billionaire", enemy="Pistol Billionaire"},
+    {sea=1, quest="Marine Captain", npc="Marine Captain", enemy="Marine Captain"},
+    {sea=1, quest="Marine Major", npc="Marine Major", enemy="Marine Major"},
+    {sea=2, quest="Kingdom Soldier", npc="Soldier", enemy="Soldier"},
+    {sea=2, quest="Diamond", npc="Diamond", enemy="Diamond"},
+    {sea=2, quest="Jeremy", npc="Jeremy", enemy="Jeremy"},
+    {sea=2, quest="Cursed Captain", npc="Cursed Captain", enemy="Cursed Captain"},
+    {sea=2, quest="Zombie", npc="Zombie", enemy="Zombie"},
+    {sea=2, quest="Ghost", npc="Ghost", enemy="Ghost"},
+    {sea=2, quest="Living Zombie", npc="Living Zombie", enemy="Living Zombie"},
+    {sea=2, quest="Demonic Soul", npc="Demonic Soul", enemy="Demonic Soul"},
+    {sea=3, quest="Sea Soldier", npc="Sea Soldier", enemy="Sea Soldier"},
+    {sea=3, quest="Fishman", npc="Fishman", enemy="Fishman"},
+    {sea=3, quest="Fishman Captain", npc="Fishman Captain", enemy="Fishman Captain"},
+    {sea=3, quest="Island Guard", npc="Island Guard", enemy="Island Guard"},
+    {sea=3, quest="Titan", npc="Titan", enemy="Titan"},
 }
 
--- ===== QUEST ENGINE =====
-local Quest={
-    enabled=false,
-    current=nil,
-    state="IDLE", -- IDLE | TO_NPC | FARMING | RETURN
-    farmCount=0,
-    lastAction=0,
-}
+-- QUEST ENGINE
+local Quest={enabled=false, current=nil, state="IDLE", farmCount=0}
 
 local function findModelByName(name)
     for _,m in pairs(WS:GetDescendants()) do
@@ -941,13 +1004,11 @@ end
 
 local function clickDialog()
     pcall(function()
-        local cg=game:GetService("CoreGui")
-        for _,gc in pairs(cg:GetDescendants()) do
+        for _,gc in pairs(game:GetService("CoreGui"):GetDescendants()) do
             if gc:IsA("TextButton") then
                 local txt=gc.Text:lower()
                 if txt:find("yes") or txt:find("accept") or txt:find("complete") then
-                    gc:Click()
-                    return
+                    gc:Click(); return
                 end
             end
         end
@@ -958,7 +1019,6 @@ task.spawn(function()
     while task.wait(1) do
         if not Quest.enabled then Quest.state="IDLE"; continue end
 
-        -- IDLE → chọn quest
         if Quest.state=="IDLE" then
             if not Quest.current then
                 Quest.current=Quests[math.random(1,#Quests)]
@@ -967,7 +1027,6 @@ task.spawn(function()
             Quest.farmCount=0
         end
 
-        -- TO_NPC → tìm NPC, click dialog
         if Quest.state=="TO_NPC" then
             if not Quest.current then Quest.state="IDLE"; continue end
             local _,pos=findModelByName(Quest.current.npc)
@@ -983,7 +1042,6 @@ task.spawn(function()
             end
         end
 
-        -- FARMING → giết enemy
         if Quest.state=="FARMING" then
             if not Quest.current then Quest.state="IDLE"; continue end
             local e=findEnemyByName(Quest.current.enemy)
@@ -1001,7 +1059,6 @@ task.spawn(function()
             end
         end
 
-        -- RETURN → quay lại NPC trả quest
         if Quest.state=="RETURN" then
             if Quest.current then
                 local _,pos=findModelByName(Quest.current.npc)
@@ -1018,7 +1075,7 @@ task.spawn(function()
     end
 end)
 
--- ===== UI =====
+-- UI
 local ABTab=Tabs["AntiBan"] and Tabs["AntiBan"].page or MakeTab("AntiBan",7)
 local QTab=Tabs["Quest"] and Tabs["Quest"].page or MakeTab("Quest",8)
 
@@ -1068,14 +1125,13 @@ task.spawn(function()
     end
 end)
 
-print("[KD Hub] Part 5 FIXED loaded.")
--- KHÁNH DUY HUB | Part 6/6 FIXED | Auto Buy + Final
+print("[KD Hub] Part 5 loaded — AntiBan + Quest Sync ready.")
+-- KHÁNH DUY HUB | Part 6/6 | Auto Buy + Final
 
 local S=_G.KD_State; local T=_G.KD_Theme; local Tabs=_G.KD_Tabs
 local B=_G.KD_Builders
-local Toggle,Button,Slider,Section,Dropdown=B.Toggle,B.Button,B.Slider,B.Section,B.Dropdown
+local Toggle,Button,Slider,Section=B.Toggle,B.Button,B.Slider,B.Section
 local MakeTab=_G.KD_MakeTab
-local SG=_G.KD_SG; local Main=_G.KD_Main
 local WS=game:GetService("Workspace")
 local Players=game:GetService("Players")
 local LP=Players.LocalPlayer
@@ -1084,7 +1140,7 @@ local function char() return LP.Character or LP.CharacterAdded:Wait() end
 local function hrp() local c=char(); return c and c:FindFirstChild("HumanoidRootPart") end
 local function tp(pos) local h=hrp(); if h then h.CFrame=CFrame.new(pos) end end
 
--- ===== AUTO BUY =====
+-- AUTO BUY
 local Buy={enabled=false, budget=1000000, interval=5, lastBuy=0, bought={}}
 
 local FruitPrices={
@@ -1152,7 +1208,7 @@ task.spawn(function()
     end
 end)
 
--- ===== UI =====
+-- UI
 local BuyTab=Tabs["Buy"] and Tabs["Buy"].page or MakeTab("Buy",9)
 
 Section(BuyTab,"AUTO BUY FRUIT")
@@ -1207,5 +1263,5 @@ for _,it in ipairs(arr) do
     row.Parent=psc
 end
 
--- ===== FINAL =====
-print("[KD Hub] Part 6 FIXED loaded — FULL HUB READY.")
+print("[KD Hub] Part 6 loaded — Auto Buy ready.")
+print("[KD Hub] FULL HUB COMPLETE — 9 tabs, AutoFarm v3 (3 con, tầm xa), Fix minimize.")
