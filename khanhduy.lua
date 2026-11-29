@@ -1,4 +1,4 @@
--- KHÁNH DUY HUB | FILE A | Core (FIXED)
+-- KHÁNH DUY HUB | FILE A | Core (HOVER MODE)
 if not game:IsLoaded() then game.Loaded:Wait() end
 repeat task.wait() until game.Players.LocalPlayer and game.CoreGui
 if not (game.PlaceId==2753915549 or game.PlaceId==4442272183 or game.PlaceId==7449423635) then
@@ -210,14 +210,14 @@ end
 
 local S={
     AutoFarm=false, AFState="IDLE", AFTargets={},
-    AFLastAtk=0, AFLastMove=0, AFLastPos=nil, AFStuck=0, AFStuckChk=0,
+    AFLastAtk=0, AFLastPos=nil, AFStuck=0, AFStuckChk=0,
     AutoAttack=false, KillAura=false, FastAttack=false,
     AutoFish=false, AutoChest=false,
     Fly=false, Noclip=false, InfJump=false,
     AntiAFK=true, LagFix=false,
-    AtkInterval=0.1, MoveInterval=0.15,
     StuckThresh=3, StuckDist=5,
-    MaxTargetDist=500, GroupSize=3, AttackRange=12,
+    MaxTargetDist=500, GroupSize=3,
+    HoverHeight=20, DipDepth=8, FlySpeed=55, DipDuration=0.18,
 }
 
 local function char() return LP.Character or LP.CharacterAdded:Wait() end
@@ -273,30 +273,78 @@ local function selectQuestTargets(enemyName,n)
     return out
 end
 
-local function groupCenter(g)
-    if #g==0 then return nil end
-    local sum=Vector3.zero; local c=0
-    for _,it in ipairs(g) do
-        if it.hrp and it.hrp.Parent then sum+=it.hrp.Position; c+=1 end
+-- ============================================================
+-- HOVER MODE — bay trên đầu, dip xuống đánh
+-- ============================================================
+local Hover={bv=nil,bg=nil,lastDip=0,mode="HOVER"}
+
+local function ensureHoverBody()
+    local h=hrp()
+    if not h then return false end
+    if not Hover.bv then
+        Hover.bv=Instance.new("BodyVelocity",h)
+        Hover.bv.MaxForce=Vector3.new(1e5,1e5,1e5)
+        Hover.bv.Velocity=Vector3.zero
+        Hover.bv.P=8000
     end
-    if c==0 then return nil end
-    return sum/c
+    if not Hover.bg then
+        Hover.bg=Instance.new("BodyGyro",h)
+        Hover.bg.MaxTorque=Vector3.new(1e5,1e5,1e5)
+        Hover.bg.P=3000
+        Hover.bg.D=500
+        Hover.bg.CFrame=h.CFrame
+    end
+    return true
 end
 
-local function farmAttack()
-    local now=tick()
-    if now-S.AFLastAtk<S.AtkInterval then return end
-    S.AFLastAtk=now
+local function clearHoverBody()
+    if Hover.bv then Hover.bv:Destroy(); Hover.bv=nil end
+    if Hover.bg then Hover.bg:Destroy(); Hover.bg=nil end
+    Hover.mode="HOVER"
+end
+
+local function flyTo(targetPos,speed)
+    local h=hrp()
+    if not h or not Hover.bv then return end
+    local dir=targetPos-h.Position
+    local dist=dir.Magnitude
+    if dist<0.5 then
+        Hover.bv.Velocity=Vector3.zero
+        return
+    end
+    local speedUse=math.min(speed,dist*8)
+    Hover.bv.Velocity=dir.Unit*speedUse
+    Hover.bg.CFrame=CFrame.new(h.Position,h.Position+Vector3.new(0,0,-1))
+end
+
+local function sendM1()
+    pcall(function()
+        VIM:SendMouseButtonEvent(400,300,0,true,game,0)
+        task.wait(0.03)
+        VIM:SendMouseButtonEvent(400,300,0,false,game,0)
+    end)
+end
+
+local function doAttackAt()
     local c=char()
+    if not c then return end
     local tool=c:FindFirstChildOfClass("Tool")
     if tool then pcall(function() tool:Activate() end) end
     for _,t in pairs(c:GetChildren()) do
-        if t:IsA("Tool") and t~=tool then pcall(function() t:Activate() end) end
+        if t:IsA("Tool") and t~=tool then
+            pcall(function() t:Activate() end)
+        end
     end
+    sendM1()
     pcall(function()
-        VIM:SendMouseButtonEvent(400,300,0,true,game,0)
-        task.wait(0.02)
-        VIM:SendMouseButtonEvent(400,300,0,false,game,0)
+        VIM:SendKeyEvent(true,Enum.KeyCode.Z,false,game)
+        task.wait(0.03)
+        VIM:SendKeyEvent(false,Enum.KeyCode.Z,false,game)
+    end)
+    pcall(function()
+        VIM:SendKeyEvent(true,Enum.KeyCode.X,false,game)
+        task.wait(0.03)
+        VIM:SendKeyEvent(false,Enum.KeyCode.X,false,game)
     end)
 end
 
@@ -310,7 +358,7 @@ local function checkStuck()
             S.AFStuck+=1
             if S.AFStuck>=S.StuckThresh then
                 local hh=hum(); if hh then hh:ChangeState(Enum.HumanoidStateType.Jumping) end
-                h.CFrame=h.CFrame+Vector3.new(math.random(-20,20),10,math.random(-20,20))
+                h.CFrame=h.CFrame+Vector3.new(math.random(-10,10),5,math.random(-10,10))
                 S.AFStuck=0
             end
         else S.AFStuck=0 end
@@ -318,14 +366,22 @@ local function checkStuck()
     S.AFLastPos=h.Position
 end
 
--- EXPOSE cho File B trước khi loop chạy
 _G.KD_Hub_SelectQuestTargets=selectQuestTargets
-_G.KD_Hub_FarmAttack=farmAttack
 
+-- ============================================================
+-- AUTOFARM HOVER LOOP
+-- ============================================================
 task.spawn(function()
-    while task.wait(0.08) do
-        if not S.AutoFarm then S.AFState="IDLE"; S.AFTargets={}; continue end
+    while task.wait(0.05) do
+        if not S.AutoFarm then
+            S.AFState="IDLE"
+            S.AFTargets={}
+            clearHoverBody()
+            continue
+        end
+
         checkStuck()
+        ensureHoverBody()
 
         local questEnemy=nil
         if _G.KD_Quest and _G.KD_Quest.enabled and _G.KD_Quest.current then
@@ -336,7 +392,9 @@ task.spawn(function()
         if not refresh then
             for _,it in ipairs(S.AFTargets) do
                 local hh=it.enemy and it.enemy:FindFirstChildOfClass("Humanoid")
-                if not it.enemy or not it.enemy.Parent or not hh or hh.Health<=0 then refresh=true; break end
+                if not it.enemy or not it.enemy.Parent or not hh or hh.Health<=0 then
+                    refresh=true; break
+                end
             end
         end
 
@@ -348,22 +406,56 @@ task.spawn(function()
                 S.AFTargets=selectTop(S.GroupSize)
             end
             S.AFState=#S.AFTargets>0 and "MOVING" or "IDLE"
+            Hover.mode="HOVER"
         end
 
-        if #S.AFTargets>0 then
-            local c=groupCenter(S.AFTargets)
-            if c then
-                local h=hrp()
-                if h then
-                    local d=(h.Position-c).Magnitude
-                    if d>12 then
-                        S.AFState="MOVING"
-                        h.CFrame=CFrame.new(c+Vector3.new(0,4,0))
-                    else
-                        S.AFState="ATTACKING"
-                        _G.KD_Hub_FarmAttack()
-                    end
+        if #S.AFTargets==0 then
+            if Hover.bv then Hover.bv.Velocity=Vector3.zero end
+            continue
+        end
+
+        local target=S.AFTargets[1]
+        local eh=target.hrp
+        if not eh or not eh.Parent then
+            S.AFTargets={}
+            continue
+        end
+
+        local h=hrp()
+        if not h then continue end
+
+        local enemyPos=eh.Position
+        local hoverPos=enemyPos+Vector3.new(0,S.HoverHeight,0)
+        local dipPos=enemyPos+Vector3.new(0,S.DipDepth,0)
+
+        if Hover.mode=="HOVER" then
+            local distHover=(h.Position-hoverPos).Magnitude
+            if distHover>2 then
+                flyTo(hoverPos,S.FlySpeed)
+                S.AFState="MOVING"
+            else
+                Hover.mode="DIP"
+            end
+        elseif Hover.mode=="DIP" then
+            local distDip=(h.Position-dipPos).Magnitude
+            if distDip>2 then
+                flyTo(dipPos,S.FlySpeed*1.5)
+            else
+                doAttackAt()
+                S.AFState="ATTACKING"
+                Hover.lastDip=tick()
+                Hover.mode="RETURN"
+            end
+        elseif Hover.mode=="RETURN" then
+            local now=tick()
+            if now-Hover.lastDip>S.DipDuration then
+                flyTo(hoverPos,S.FlySpeed)
+                local distUp=(h.Position-hoverPos).Magnitude
+                if distUp<3 then
+                    Hover.mode="HOVER"
                 end
+            else
+                if Hover.bv then Hover.bv.Velocity=Vector3.zero end
             end
         end
     end
@@ -494,16 +586,20 @@ local FarmTab=MakeTab("Farm",4)
 local TPTab=MakeTab("Teleport",5)
 local MiscTab=MakeTab("Misc",6)
 
-Section(MainTab,"AUTO FARM v3 (FIXED)")
-Toggle(MainTab,"Auto Farm (tự đánh khi gần)",S.AutoFarm,function(v) S.AutoFarm=v end)
+Section(MainTab,"AUTO FARM HOVER MODE")
+Toggle(MainTab,"Auto Farm (bay trên đầu)",S.AutoFarm,function(v) S.AutoFarm=v end)
+Slider(MainTab,"Độ cao hover",10,50,20,function(v) S.HoverHeight=v end)
+Slider(MainTab,"Độ sâu dip xuống",3,15,8,function(v) S.DipDepth=v end)
+Slider(MainTab,"Tốc độ bay",20,150,55,function(v) S.FlySpeed=v end)
 Slider(MainTab,"Số enemy gom",1,5,3,function(v) S.GroupSize=v end)
-Slider(MainTab,"Tầm TP vào cụm",8,30,12,function(v) S.AttackRange=v end)
 Slider(MainTab,"Tầm tìm enemy",100,1000,500,function(v) S.MaxTargetDist=v end)
 Button(MainTab,"TP enemy gần nhất",function()
     local g=selectTop(1)
     if #g>0 and g[1].hrp then tp(g[1].hrp.Position+Vector3.new(0,5,0)) end
 end)
-Button(MainTab,"Reset Farm",function() S.AFTargets={}; S.AFState="IDLE" end)
+Button(MainTab,"Reset Farm",function()
+    S.AFTargets={}; S.AFState="IDLE"; clearHoverBody()
+end)
 
 Section(CombatTab,"COMBAT")
 Toggle(CombatTab,"Auto Attack",S.AutoAttack,function(v) S.AutoAttack=v end)
@@ -569,7 +665,6 @@ Tabs["Main"].btn.BackgroundColor3=T.Bg
 Tabs["Main"].stroke.Transparency=0
 Tabs["Main"].page.Visible=true
 
--- Fix minimize
 local MiniBtn=Instance.new("TextButton")
 MiniBtn.Size=UDim2.new(0,48,0,48)
 MiniBtn.Position=UDim2.new(0,20,0.5,-24)
@@ -616,8 +711,8 @@ KD_HUB={SG=SG,Main=Main,Tabs=Tabs,MakeTab=MakeTab,
     char=char,hrp=hrp,hum=hum,tp=tp,enemies=enemies,
     BMin=BMin,BClose=BClose,MiniBtn=MiniBtn}
 
-print("[KD Hub] FILE A loaded — Core FIXED ready.")
--- KHÁNH DUY HUB | FILE B | Extra (FIXED)
+print("[KD Hub] FILE A loaded — HOVER MODE ready.")
+-- KHÁNH DUY HUB | FILE B | Extra
 
 local H=KD_HUB
 local S=H.State; local T=H.Theme; local Tabs=H.Tabs
@@ -628,7 +723,6 @@ local VIM=H.VIM; local VU=H.VU; local Players=H.Players
 local char=H.char; local hrp=H.hrp; local tp=H.tp
 local enemies=H.enemies
 
--- LAG FIX
 local lagOn=false
 local function lagFixOn()
     if lagOn then return end
@@ -690,7 +784,6 @@ local function hookNew()
     end)
 end
 
--- ESP
 local espOn=false
 local espConn
 local function espAdd(m)
@@ -734,8 +827,7 @@ local function espSet(on)
     end
 end
 
--- ANTI-BAN
-local AntiBan={enabled=false, lastJitter=0}
+local AntiBan={enabled=false,lastJitter=0}
 local function antiJitter()
     if not AntiBan.enabled then return end
     local now=tick()
@@ -767,7 +859,6 @@ task.spawn(function()
     end
 end)
 
--- QUEST
 local Quests={
     {sea=1,quest="Bandits",npc="Bandit",enemy="Bandit"},
     {sea=1,quest="Monkeys",npc="Monkey",enemy="Monkey"},
@@ -796,7 +887,6 @@ local Quests={
 
 local Quest={enabled=false,current=nil,state="IDLE",count=0}
 
--- EXPOSE cho File A farm loop
 _G.KD_Quest=Quest
 _G.KD_QuestQuests=Quests
 
@@ -889,7 +979,6 @@ task.spawn(function()
     end
 end)
 
--- BUY
 local FruitPrices={
     ["Rocket"]=5000,["Spin"]=7500,["Chop"]=30000,["Spring"]=60000,
     ["Bomb"]=80000,["Smoke"]=100000,["Spike"]=180000,["Flame"]=250000,
@@ -953,7 +1042,6 @@ task.spawn(function()
     end
 end)
 
--- UI extra tabs
 local ABTab=H.MakeTab("AntiBan",7)
 local QTab=H.MakeTab("Quest",8)
 local BuyTab=H.MakeTab("Buy",9)
@@ -1011,5 +1099,5 @@ Toggle(H.Tabs["Misc"].page,"Fix Lag -70%",false,function(v)
 end)
 Toggle(H.Tabs["Misc"].page,"ESP Enemy",false,function(v) espSet(v) end)
 
-print("[KD Hub] FILE B loaded — Extra FIXED ready.")
-print("[KD Hub] FULL HUB COMPLETE — AutoFarm v3 tự đánh + Quest tự nhận.")
+print("[KD Hub] FILE B loaded — Extra ready.")
+print("[KD Hub] FULL HUB COMPLETE — Hover Mode + Quest tự nhận.")
