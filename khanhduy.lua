@@ -198,27 +198,39 @@ spawn(function()
     end
 end)
 
--- Auto Farm (tối ưu)
+
+-- ================= AUTO FARM - GOM MOB + HITBOX =================
+local MagnetPos = nil
 local lastQuest = 0
 local currentQ = nil
 
 spawn(function()
-    while task.wait(0.33) do
-        if not getgenv().KD.AutoFarm.Enabled then task.wait(0.4) continue end
+    while task.wait(0.28) do
+        if not getgenv().KD.AutoFarm.Enabled then 
+            task.wait(0.4) 
+            continue 
+        end
+
         local hrp = GetHRP()
-        if not hrp or not Humanoid or Humanoid.Health <= 0 then task.wait(0.35) continue end
+        if not hrp or not Humanoid or Humanoid.Health <= 0 then 
+            task.wait(0.3) 
+            continue 
+        end
 
         EnableBuso()
 
+        -- Equip melee
         if getgenv().KD.AutoFarm.SelectWeapon == "Melee" then
-            for _,v in pairs(LocalPlayer.Backpack:GetChildren()) do
-                if v:IsA("Tool") and (v.ToolTip=="Melee" or table.find(MeleeList,v.Name)) then
-                    EquipTool(v.Name) break
+            for _, v in pairs(LocalPlayer.Backpack:GetChildren()) do
+                if v:IsA("Tool") and (v.ToolTip == "Melee" or table.find(MeleeList, v.Name)) then
+                    EquipTool(v.Name)
+                    break
                 end
             end
         end
 
-        if tick() - lastQuest > 4.5 then
+        -- Nhận quest mỗi 5 giây
+        if tick() - lastQuest > 5 then
             lastQuest = tick()
             currentQ = GetCurrentQuest()
             if currentQ and getgenv().KD.AutoFarm.AutoQuest then
@@ -226,54 +238,63 @@ spawn(function()
             end
         end
 
-        local target, closest = nil, math.huge
         local mobName = currentQ and currentQ.Mob
+        local mobs = {}
 
-        if mobName then
-            for _,v in pairs(workspace.Enemies:GetChildren()) do
-                if v.Name == mobName and v:FindFirstChild("Humanoid") and v:FindFirstChild("HumanoidRootPart") and v.Humanoid.Health > 0 then
-                    local d = (hrp.Position - v.HumanoidRootPart.Position).Magnitude
-                    if d < closest and d < 550 then
-                        target = v
-                        closest = d
-                    end
+        -- Thu thập mob
+        for _, v in pairs(workspace.Enemies:GetChildren()) do
+            if v:FindFirstChild("Humanoid") and v:FindFirstChild("HumanoidRootPart") and v.Humanoid.Health > 0 then
+                if not mobName or v.Name == mobName or true then -- ưu tiên đúng tên, vẫn lấy hết nếu cần
+                    table.insert(mobs, v)
                 end
             end
         end
 
-        if not target then
-            for _,v in pairs(workspace.Enemies:GetChildren()) do
-                if v:FindFirstChild("Humanoid") and v:FindFirstChild("HumanoidRootPart") and v.Humanoid.Health > 0 then
-                    local d = (hrp.Position - v.HumanoidRootPart.Position).Magnitude
-                    if d < closest and d < 420 then
-                        target = v
-                        closest = d
-                    end
-                end
+        if #mobs == 0 then
+            task.wait(0.6)
+            continue
+        end
+
+        -- Chọn vị trí magnet (lấy mob gần nhất làm tâm)
+        local nearest = nil
+        local nearestDist = math.huge
+        for _, v in pairs(mobs) do
+            local d = (hrp.Position - v.HumanoidRootPart.Position).Magnitude
+            if d < nearestDist then
+                nearest = v
+                nearestDist = d
             end
         end
 
-        if target and target:FindFirstChild("HumanoidRootPart") then
-            pcall(function()
-                local mobHRP = target.HumanoidRootPart
-                local dist = getgenv().KD.AutoFarm.Distance
+        if nearest then
+            MagnetPos = nearest.HumanoidRootPart.CFrame
+        end
 
-                if getgenv().KD.AutoFarm.BringMob then
-                    mobHRP.CanCollide = false
-                    mobHRP.Size = Vector3.new(1.6,1.6,1.6)
-                    mobHRP.CFrame = hrp.CFrame * CFrame.new(0,0,-dist)
-                end
+        if MagnetPos then
+            -- Bay đến vị trí magnet
+            SmoothMove(MagnetPos * CFrame.new(0, 0, 25), 200)
 
-                SmoothMove(mobHRP.CFrame * CFrame.new(0,0,dist), 195)
-                CheckStuck()
-                FastAttack()
-            end)
-        else
-            task.wait(0.55)
+            -- GOM MOB + TĂNG HITBOX
+            for _, v in pairs(mobs) do
+                pcall(function()
+                    local root = v.HumanoidRootPart
+                    root.CanCollide = false
+                    root.Size = Vector3.new(8, 8, 8) -- tăng hitbox mạnh
+                    root.CFrame = MagnetPos * CFrame.new(
+                        math.random(-6, 6),
+                        0,
+                        math.random(-6, 6)
+                    )
+                end)
+            end
+
+            -- Đứng 1 chỗ đánh
+            hrp.CFrame = MagnetPos * CFrame.new(0, 0, 18)
+            FastAttack()
+            CheckStuck()
         end
     end
 end)
-
 -- Sea Beast
 spawn(function()
     while task.wait(1.9) do
